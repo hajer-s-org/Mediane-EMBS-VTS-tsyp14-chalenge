@@ -305,14 +305,14 @@ flowchart TB
     sec & img & push & dast & weekly & rescan --> findings[["Findings: Security › Code scanning ¹<br/>or SARIF artifacts + job summaries"]]
 ```
 
-¹ Public repository, or `GHAS_ENABLED=true` with GitHub Advanced Security. On a private repository these steps are skipped automatically and every report is kept as a `sarif-*` workflow artifact with a findings table on the job page; nothing in the workflows has to change when the visibility does.
+¹ Public repository, or `GHAS_ENABLED=true` with GitHub Advanced Security. On a private repository these steps are skipped automatically and every report is kept as a `sarif-*` workflow artifact with a findings table on the job page; nothing in the workflows has to change when the visibility does. Dependency review also needs the **Dependency graph** repository setting; without it the job is skipped and Trivy still checks every lockfile.
 
 ### Workflows
 
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
 | `ci.yml` | PR, push to `main`, manual | Backend lint, Prettier, types, unit tests with coverage, build, migrations and e2e tests on PostgreSQL 18. Frontend lint, types, build. Flutter format, analyze, tests. Playwright E2E against the real API, PostgreSQL and `next start`, with every secret generated per run. On PRs, untouched projects are skipped. **`CI success`** aggregates every job and is the one check to require. |
-| `security.yml` | PR, push to `main`, Mondays 03:17 UTC, manual | Gitleaks over the whole git history, Semgrep (OWASP Top 10, Node.js, TypeScript, React), Trivy on every lockfile and on the Dockerfiles/compose files, the pre-commit hooks. CodeQL and dependency review when Code scanning is available. |
+| `security.yml` | PR, push to `main`, Mondays 03:17 UTC, manual | Gitleaks over the whole git history, Semgrep (OWASP Top 10, Node.js, TypeScript, React), Trivy on every lockfile and on the Dockerfiles/compose files, the pre-commit hooks. CodeQL when Code scanning is available; dependency review when the **Dependency graph** setting is on too (Settings › Code security). |
 | `containers.yml` | PR (backend/frontend changes), push to `main`, `v*` tags, daily 04:41 UTC, manual | Builds the `backend`, `migrate` and `web` images (distroless, uid 65532, base images pinned by digest) and scans them with Trivy **before** any push. On `main` and tags: pushes to GHCR with a BuildKit SBOM and SLSA provenance, an SPDX SBOM artifact, and on a public repository a Cosign keyless signature and GitHub attestations, both verified in the same job. Every day, re-scans the published `:main` images for CVEs disclosed after the build. |
 | `dast.yml` | daily 02:00 UTC, manual | Runs the production images in production mode (read-only filesystem, no capabilities) on an isolated network with PostgreSQL and Mailpit. OWASP ZAP runs as a daemon with an API key generated per run; `zap_scan.py` imports the 90 API routes from the OpenAPI document, crawls the web app, runs the passive and a time-boxed active scan (20 min), and writes HTML, JSON and SARIF reports. |
 
