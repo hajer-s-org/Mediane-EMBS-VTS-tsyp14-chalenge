@@ -8,8 +8,8 @@ name: Deploy
 #   deploy   environment "production" (main only), sign in to Azure with
 #            OIDC (no stored Azure secret), run deploy/deploy.sh on the VM
 #            through Run Command (no SSH): pull, migrate, start, health
-#            check, automatic rollback
-#   verify   check the live sites from outside: TLS, health, security headers
+#            check, automatic rollback; then check the live sites from
+#            outside: TLS, HTTP redirect, health, security headers
 #
 # Who decides to deploy: by default a person, by starting this workflow (the
 # plan of a private organisation repository has no "required reviewers").
@@ -227,16 +227,13 @@ jobs:
             echo "- API: \`$BACKEND_IMAGE\`"
             echo "- Web: \`$WEB_IMAGE\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          [ "$status" -eq 0 ] && [ "$code" = 0 ] && [ "$state" = Succeeded ] \
-            || { echo "::error::deployment failed (state $state, exit code $code)"; exit 1; }
+          if [ "$status" -ne 0 ] || [ "$code" != 0 ] || [ "$state" != Succeeded ]; then
+            echo "::error::deployment failed (state $state, exit code $code)"
+            exit 1
+          fi
 
-  verify:
-    name: Verify the live sites
-    needs: deploy
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: TLS, health and security headers
+      # From outside, as a visitor: valid TLS, redirect, health, headers.
+      - name: Verify the live sites (TLS, health, security headers)
         env:
           APP_DOMAIN: ${{ vars.APP_DOMAIN }}
           API_DOMAIN: ${{ vars.API_DOMAIN }}
@@ -249,9 +246,9 @@ jobs:
           jq -e '.data.status == "ok" and .data.database == "up"' health.json >/dev/null \
             || { echo "::error::unhealthy API: $(cat health.json)"; exit 1; }
           curl -fsS "https://$APP_DOMAIN/sign-in" -D app.h -o /dev/null
-          [ "$(curl -s -o /dev/null -w '%{http_code}' "http://$APP_DOMAIN/")" = 308 ] \
-            || [ "$(curl -s -o /dev/null -w '%{http_code}' "http://$APP_DOMAIN/")" = 301 ] \
-            || { echo "::error::HTTP is not redirected to HTTPS"; exit 1; }
+          redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://$APP_DOMAIN/")
+          [[ "$redirect" =~ ^30[178]\ https:// ]] \
+            || { echo "::error::HTTP is not redirected to HTTPS ($redirect)"; exit 1; }
 
           for h in api.h app.h; do
             check "strict-transport-security:" $h "HSTS missing ($h)"
