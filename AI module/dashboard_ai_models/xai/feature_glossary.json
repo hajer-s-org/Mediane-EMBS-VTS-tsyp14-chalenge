@@ -1,5 +1,5 @@
 {
- "_about": "Raw feature name -> plain label, unit, family, wording for high and low values. Used by the 'Why this alert?' panel. Keys: model (cardiac, seizure, seizure_type, stroke).",
+ "_about": "Raw feature name -> plain label, unit, family, wording for high and low values. Used by the 'Why this alert?' panel. Keys: model (cardiac, seizure, seizure_type, stroke). 'very_high' / 'very_low' are used in the text only for values in the top / bottom 10 % of the reference data; other values are given without an adjective.",
  "seizure": {
   "acc_std_m15": {
    "label": "Movement intensity (15 s)",
@@ -7,56 +7,72 @@
    "family": "movement intensity",
    "high": "strong movement",
    "low": "little movement",
-   "context": "calm is below 8.6 mg (rule R1)"
+   "context": "calm is below 8.6 mg",
+   "very_high": "very strong",
+   "very_low": "almost none"
   },
   "acc_std_d15": {
    "label": "Change in movement intensity vs 15 s earlier",
    "unit": "mg",
    "family": "movement intensity",
    "high": "movement rising fast",
-   "low": "movement settling"
+   "low": "movement settling",
+   "very_high": "rising fast",
+   "very_low": "falling fast"
   },
   "acc_kurt": {
    "label": "Sharp peaks in the movement (kurtosis)",
    "unit": "",
    "family": "movement intensity",
    "high": "very peaky movement",
-   "low": "smooth movement"
+   "low": "smooth movement",
+   "very_high": "very peaky",
+   "very_low": "very smooth"
   },
   "p_3_8_m15": {
    "label": "Share of movement energy at 3-8 Hz (15 s)",
    "unit": "",
    "family": "movement rhythm",
    "high": "rhythmic 3-8 Hz shaking",
-   "low": "little 3-8 Hz shaking"
+   "low": "little 3-8 Hz shaking",
+   "very_high": "very high",
+   "very_low": "very low"
   },
   "p_8_12.5": {
    "label": "Share of movement energy at 8-12.5 Hz",
    "unit": "",
    "family": "movement rhythm",
    "high": "fast 8-12.5 Hz shaking",
-   "low": "little fast shaking"
+   "low": "little fast shaking",
+   "very_high": "very high",
+   "very_low": "very low"
   },
   "domfreq": {
    "label": "Dominant movement frequency",
    "unit": "Hz",
    "family": "movement rhythm",
    "high": "fast dominant rhythm",
-   "low": "slow dominant rhythm"
+   "low": "slow dominant rhythm",
+   "very_high": "very fast",
+   "very_low": "very slow"
   },
   "hr_rel": {
    "label": "Heart rate vs personal baseline",
    "unit": "bpm",
    "family": "heart rate",
    "high": "heart rate above baseline",
-   "low": "heart rate below baseline"
+   "low": "heart rate below baseline",
+   "very_high": "a large rise",
+   "very_low": "a large drop"
   },
   "hr_d15": {
    "label": "Heart-rate change over 15 s",
    "unit": "bpm",
    "family": "heart rate",
    "high": "heart rate rising",
-   "low": "heart rate falling"
+   "low": "heart rate falling",
+   "very_high": "rising fast",
+   "very_low": "falling fast"
   }
  },
  "seizure_type": {

@@ -20,29 +20,30 @@ def fmt_time(t):
 
 
 def value_words(model_key, feature, value, pct=None):
-    """'very strong movement' / 'little movement' / None, from the value's place in the reference data."""
+    """'very strong' / 'almost none' only for values in the top / bottom 10 % of the reference data
+    (glossary 'very_high' / 'very_low'); None otherwise, so a middle value is never called high or low."""
     g = gloss(model_key, feature)
     pct = (pct or {}).get(feature)
-    if value is None or not np.isfinite(value) or not pct or not g.get("high"):
+    if value is None or not np.isfinite(value) or not pct:
         return None
-    if value >= pct["90"]:
-        return f"very {g['high']}" if not g["high"].startswith("very") else g["high"]
-    if value >= pct["50"]:
-        return g["high"]
-    if value <= pct["10"]:
-        return f"very {g['low']}" if not g["low"].startswith(("little", "very")) else g["low"]
-    return g["low"]
+    if value >= pct["90"] and g.get("very_high"):
+        return g["very_high"]
+    if value <= pct["10"] and g.get("very_low"):
+        return g["very_low"]
+    return None
 
 
 def reason_phrase(model_key, row, pct=None, numbers=True):
-    """One reason: 'very strong movement (movement intensity (15 s) 52 mg; calm is below 8.6 mg) added +0.15'."""
+    """One reason: 'Movement intensity (15 s) 72 mg, very strong (calm is below 8.6 mg), added +0.24'."""
     g = gloss(model_key, row["feature"])
     words = value_words(model_key, row["feature"], row["value"], pct)
-    detail = f"{lc(g['label'])} {fmt_value(row['value'], g.get('unit', ''))}"
+    head = f"{g['label']} {fmt_value(row['value'], g.get('unit', ''))}"
+    if words:
+        head += f", {words}"
     if g.get("context"):
-        detail += f"; {g['context']}"
-    head = f"{words} ({detail})" if words else detail
-    head = head[0].upper() + head[1:]
+        head += f" ({g['context']})"
+    if words or g.get("context"):
+        head += ","
     c = row["contribution"]
     if numbers:
         return f"{head} added {c:+.2f}"
