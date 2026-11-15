@@ -23,12 +23,13 @@ def rule_holds(rule, values):
     return bool(ok_all), conds
 
 
-def evaluate(model_key, values):
-    """All rules of one model, matched or not, with study and re-check numbers."""
+def evaluate(model_key, values, scaled=None):
+    """All rules of one model, matched or not, with study and re-check numbers.
+    values: raw feature values; scaled: values after the model's own scaler (for rules with space 'scaled')."""
     check = artifact(model_key, "rules_check.json") or {}
     items = []
     for rule in RULES.get(model_key, []):
-        holds, conds = rule_holds(rule, values)
+        holds, conds = rule_holds(rule, scaled if rule.get("space") == "scaled" and scaled is not None else values)
         items.append({"id": rule["id"], "text": rule["text"], "outcome": rule["outcome"],
                       "outcome_alarm": rule["outcome_alarm"], "holds": holds, "conditions": conds,
                       "features": [c["feature"] for c in rule["conditions"]],

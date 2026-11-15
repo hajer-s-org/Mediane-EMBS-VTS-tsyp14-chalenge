@@ -247,6 +247,7 @@ class SeizureTypeExplainer:
                 "additivity_error": abs(base + float(phi.sum()) - out),
                 "consistency_error": abs(float(sigmoid(out)) - p_model),
                 "n_inputs": len(self.names), "n_used": int(self.support.sum()),
-                "rules": evaluate(TYPE_KEY, dict(zip(self.names, z_all))), "range_flags": flags,
+                "rules": evaluate(TYPE_KEY, dict(zip(self.names, x)), scaled=dict(zip(self.names, z_all))),
+                "range_flags": flags,
                 "caveats": caveats, "imputed": missing, "narrative": text,
                 "positive_means": "towards Aura", "negative_means": "towards convulsive"}
