@@ -102,6 +102,10 @@ async def main():
     print("\nLoading data and models ...")
     scenarios = build_scenarios(log=lambda m: print("  ", m))
     if args.only:
+        unknown = [n for n in args.only if n not in {s.name for s in scenarios}]
+        if unknown:
+            sys.exit(f"Unknown scenario name(s): {', '.join(unknown)}\nUse the exact names (with quotes):\n"
+                     + "\n".join(f'  "{s.name}"' for s in scenarios))
         scenarios = [s for s in scenarios if s.name in args.only]
     workers, infos = await start_workers()
     for i in infos:
@@ -162,4 +166,7 @@ async def main():
 
 if __name__ == "__main__":
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    from server.preflight import version_message, version_problems
+    if version_problems():
+        sys.exit("The models need the pinned library versions.\n" + version_message(version_problems()))
     asyncio.run(main())

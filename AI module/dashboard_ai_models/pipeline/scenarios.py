@@ -21,6 +21,7 @@ from typing import Callable
 
 import numpy as np
 
+from . import HOWTO
 from . import sources as S
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -117,6 +118,26 @@ def _clips():
     return healthy, stroke
 
 
+def missing_data():
+    """The optional data that is not on this computer, as (file or folder, what it unlocks, how to get it).
+    The dashboard starts without it (those scenarios use simulated signals). See README.md, step 4."""
+    out = []
+    phys = [os.path.join("cinc2015", f"{r}.{e}") for r in CINC_RECORDS.values() for e in ("hea", "mat")]
+    phys += [os.path.join("ptt", f"{r}.{e}") for r in PTT_RECORDS.values() for e in ("hea", "dat")]
+    lost = [p for p in phys if not os.path.exists(os.path.join(PHYSIONET_DIR, p))]
+    if lost:
+        out.append((f"data/physionet/ ({len(lost)} of {len(phys)} PhysioNet files)",
+                    "real ECG + PPG in every scenario", "python get_data.py"))
+    if not any(os.path.exists(os.path.join(DATA_DIR, f)) for f in OSDB_FILES):
+        out.append((f"data/{OSDB_FILES[0]}", "real movement in the 2 seizure scenarios, seizure XAI reference data",
+                    "copy it from the team Drive"))
+    names = [os.path.basename(p).upper() for p, _ in (S.find_clips(CLIPS_DIR) if os.path.isdir(CLIPS_DIR) else [])]
+    if not any(n.startswith("N") for n in names) or all(n.startswith("N") for n in names):
+        out.append(("data/stroke_clips/ (healthy N... + post-stroke OP... clips)",
+                    "the stroke scenario and the face camera", "python make_clips.py, or copy the clips"))
+    return out
+
+
 def _names(clips):
     names = sorted({c["label"] for c in clips})
     return ", ".join(names[:3]) + (" ..." if len(names) > 3 else "")
@@ -174,7 +195,7 @@ def build_scenarios(log=print):
                             False, _player(p["ecg"], p["ppg"], p["acc"], None, schedule(healthy, 2, d), src, d)))
     else:
         out.append(_simulated("Normal driving", "Normal driving", "Normal", 10 ** 6, NORMAL_DURATION,
-                              "Run python get_data.py to use real recordings."))
+                              f"Run python get_data.py to use real recordings ({HOWTO}, step 4)."))
 
     # --- cardiac
     motion = _ptt("cardiac")
@@ -184,7 +205,7 @@ def build_scenarios(log=print):
             syn = {"ventricular tachycardia": "Cardiac: ventricular tachycardia (VT)",
                    "ventricular fibrillation": "Cardiac: ventricular fibrillation (VF)",
                    "asystole": "Cardiac: asystole", "extreme bradycardia": "Cardiac: extreme bradycardia"}[name.split(": ")[1]]
-            out.append(_simulated(name, syn, "Cardiac", 120, 150, "Run python get_data.py to use real recordings."))
+            out.append(_simulated(name, syn, "Cardiac", 120, 150, f"Run python get_data.py to use real recordings ({HOWTO}, step 4)."))
             continue
         c = S.load_cinc(path, CINC_START)
         d = _floor_tick(c["length"])
@@ -208,7 +229,7 @@ def build_scenarios(log=print):
         ev = events.get(name)
         if ev is None or p is None:
             out.append(_simulated(name, name, "Seizure", 60, 180,
-                                  "No OSDB file in data/ (osdb_3min_allSeizures.json.gz): simulated movement."))
+                                  f"No OSDB file in data/ (osdb_3min_allSeizures.json.gz): simulated movement ({HOWTO}, step 4)."))
             continue
         o = S.osdb_stream(ev)
         d = _floor_tick(len(o["acc"]) / S.FS_ACC)
@@ -227,7 +248,7 @@ def build_scenarios(log=print):
     p = _ptt("stroke")
     if p is None or not healthy or not stroke_clips:
         out.append(_simulated("Stroke", "Stroke: facial droop + slurred speech", "Stroke", STROKE_ONSET, STROKE_DURATION,
-                              "No healthy + post-stroke clips in data/stroke_clips: simulated face and voice."))
+                              f"No healthy + post-stroke clips in data/stroke_clips: simulated face and voice ({HOWTO}, step 4)."))
     else:
         d = STROKE_DURATION
         first = schedule(healthy, 2, STROKE_ONSET)

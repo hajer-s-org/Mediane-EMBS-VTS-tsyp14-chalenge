@@ -1,7 +1,20 @@
-# datasets stay on this computer (NeuroFace is under a licence: never publish it)
+# datasets stay on this computer (NeuroFace and OSDB are shared on request under their own terms: never publish them)
 data/
+# the same data packed or misplaced outside data/ (for example a data.rar to share with a teammate): never committed
+*.rar
+*.zip
+*.7z
+*.gz
+*.npz
+*.npy
+*.wav
+*.mat
+*.dat
+*.hea
+*.avi
+*.mp4
 # MediaPipe face model, downloaded by make_clips.py
 models/face_landmarker.task
 # XAI artifacts are derived from OSDB / NeuroFace / CinC (shared on request under their own terms):
-# rebuilt locally by `python -m xai.build_global`, never committed
+# rebuilt locally by `python xai/build_global.py`, never committed
 xai/artifacts/

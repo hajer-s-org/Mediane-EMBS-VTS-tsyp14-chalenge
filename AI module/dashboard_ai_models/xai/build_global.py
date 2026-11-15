@@ -27,6 +27,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 warnings.filterwarnings("ignore")
 
+from pipeline import HOWTO  # noqa: E402
 from pipeline import seizure_features as sf  # noqa: E402
 from pipeline import sources as S  # noqa: E402
 from pipeline.detectors import load_bundle  # noqa: E402
@@ -286,7 +287,7 @@ def main(argv=None):
     events = None
     if any(p in ("seizure", "seizure_type") for p in todo):
         if path is None:
-            print("seizure parts: OSDB file missing in data/ (see README.md, 'Data'): skipped")
+            print(f"seizure parts: data/{OSDB_FILES[0]} is missing ({HOWTO}, step 4): skipped")
             todo = [p for p in todo if p not in ("seizure", "seizure_type")]
         else:
             print(f"Loading {os.path.basename(path)} ...")

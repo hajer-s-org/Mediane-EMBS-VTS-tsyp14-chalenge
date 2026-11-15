@@ -12,7 +12,8 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from pipeline.scenarios import ROOT, build_scenarios
+from pipeline import HOWTO
+from pipeline.scenarios import ROOT, build_scenarios, missing_data
 from .car_loop import CarLoop, clean
 from .model_workers import start_workers
 from .xai_workers import start_xai
@@ -39,8 +40,19 @@ async def lifespan(app):
     scenarios = await asyncio.to_thread(build_scenarios, lambda m: print("  ", m))
     for s in scenarios:
         print(f"   {s.name:36s} {s.duration:5.0f} s  {'SIMULATED' if s.simulated else 'real recordings'}")
+    no_data = missing_data()
+    if no_data:
+        print(f"   Optional data missing (the dashboard runs; see {HOWTO}, step 4):")
+        for what, unlocks, how in no_data:
+            print(f"     - {what}: {unlocks}. Get it: {how}")
     print("Loading the 4 models (one helper process per model) ...")
-    workers, infos = await start_workers()
+    try:
+        workers, infos = await start_workers()
+    except Exception as e:            # the helper process printed the real error above
+        print(f"\nCabinGuard cannot start: a model failed to load ({type(e).__name__}: {e}).\n"
+              f"The first error printed above names the cause. Most often: wrong scikit-learn / lightgbm version,\n"
+              f"fix with  pip install -r requirements.txt  ({HOWTO}, 'Troubleshooting').\n", flush=True)
+        raise
     for i in infos:
         print(f"   {i['model']:8s} {', '.join(i['files'])}")
     print("Starting the explanation layer (2 helper processes) ...")
@@ -50,7 +62,8 @@ async def lifespan(app):
     else:
         missing = [k for k, v in xai_info["built"].items() if not v and k in ("seizure", "seizure_type")]
         print(f"   explained live: {', '.join(xai_info['explained'])}"
-              + (f" | reference data not built for {', '.join(missing)}: run `python xai/build_global.py`" if missing else ""))
+              + (f" | reference data not built for {', '.join(missing)}: run `python xai/build_global.py` "
+                 f"({HOWTO}, step 5)" if missing else ""))
     app.state.loop = CarLoop(scenarios, workers, broadcast, infos, xai=xai, xai_info=xai_info)
     print("Ready.")
     yield
