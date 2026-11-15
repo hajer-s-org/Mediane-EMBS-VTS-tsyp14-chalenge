@@ -218,7 +218,7 @@ class SeizureDetector:
             self.quiet += 1
             if self.quiet >= 3:                           # 15 s calm: the seizure is over
                 self.crisis_windows = []
-        stype = p_type = None
+        stype = p_type = type_row = None
         type_s = 0.0
         if alarm and len(self.crisis_windows) >= 2:
             t0 = time.perf_counter()
@@ -227,12 +227,13 @@ class SeizureDetector:
             k = int(np.argmax(pr))
             stype, p_type = self.type_classes[k], float(pr[k])
             type_s = time.perf_counter() - t0
+            type_row = {c: float(v) for c, v in X.iloc[0].items()}     # the type model's input, for the XAI layer
         status = "SEIZURE" if alarm else (f"above threshold ({run}/{self.n} in a row)" if run else "no seizure")
         return {"p": p, "alarm": alarm, "threshold": self.thr, "rule": self.rule, "status": status,
                 "key": _key(full, SEIZURE_KEY), "features": full,
                 "ms": {"preprocessing": None, "features": _ms(feat_s), "model": _ms(model_s + type_s)},
                 "extra": {"type": stype, "p_type": p_type, "type_blocks": len(self.crisis_windows),
-                          "type_warning": TYPE_WARNING}}
+                          "type_warning": TYPE_WARNING, "type_features": type_row}}
 
 
 # ----------------------------------------------------------------------------- stroke (Daoussar)

@@ -18,9 +18,9 @@ def rule_holds(rule, values):
         v = values.get(c["feature"])
         ok = v is not None and np.isfinite(v) and bool(OPS[c["op"]](float(v), c["value"]))
         conds.append({"feature": c["feature"], "op": c["op"], "value": c["value"],
-                      "actual": None if v is None or not np.isfinite(v) else float(v), "ok": ok})
-        ok_all &= ok
-    return ok_all, conds
+                      "actual": None if v is None or not np.isfinite(v) else float(v), "ok": bool(ok)})
+        ok_all = ok_all and bool(ok)
+    return bool(ok_all), conds
 
 
 def evaluate(model_key, values):
