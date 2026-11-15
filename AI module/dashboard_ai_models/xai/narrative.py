@@ -22,6 +22,7 @@ def fmt_time(t):
 def value_words(model_key, feature, value, pct=None):
     """'very strong movement' / 'little movement' / None, from the value's place in the reference data."""
     g = gloss(model_key, feature)
+    pct = (pct or {}).get(feature)
     if value is None or not np.isfinite(value) or not pct or not g.get("high"):
         return None
     if value >= pct["90"]:

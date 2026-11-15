@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pipeline.scenarios import ROOT, build_scenarios
 from .car_loop import CarLoop, clean
 from .model_workers import start_workers
+from .xai_workers import start_xai
 
 STATIC = os.path.join(ROOT, "static")
 clients = set()                       # one message queue per open browser tab
@@ -42,12 +43,22 @@ async def lifespan(app):
     workers, infos = await start_workers()
     for i in infos:
         print(f"   {i['model']:8s} {', '.join(i['files'])}")
-    app.state.loop = CarLoop(scenarios, workers, broadcast, infos)
+    print("Starting the explanation layer (2 helper processes) ...")
+    xai, xai_info = await start_xai()
+    if xai is None:
+        print(f"   XAI off: {xai_info['reason']}")
+    else:
+        missing = [k for k, v in xai_info["built"].items() if not v and k in ("seizure", "seizure_type")]
+        print(f"   explained live: {', '.join(xai_info['explained'])}"
+              + (f" | reference data not built for {', '.join(missing)}: run `python xai/build_global.py`" if missing else ""))
+    app.state.loop = CarLoop(scenarios, workers, broadcast, infos, xai=xai, xai_info=xai_info)
     print("Ready.")
     yield
     await app.state.loop.stop()
     for w in workers.values():
         w.close()
+    if xai is not None:
+        xai.close()
 
 
 app = FastAPI(lifespan=lifespan)

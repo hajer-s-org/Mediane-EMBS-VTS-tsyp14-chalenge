@@ -4,9 +4,14 @@ without waiting, then prints:
 
   1. the accelerometer format check (OSDB normal block vs healthy-volunteer block)
   2. for each scenario: expected event, final state, detection delay, other alarms
+  3. for each alert: the "Why this alert?" top 3 reasons, matched rule, counterfactual, agreement, latency
+  4. timing: loop step time and each model's answer time (to show that XAI never slows detection)
 
-Run:  python check_scenarios.py
+Run:  python check_scenarios.py                         all scenarios at full speed
+      python check_scenarios.py --realtime --only "Seizure: tonic-clonic"   real time (loop lateness)
+      CABINGUARD_XAI=0 python check_scenarios.py        same without the explanation layer
 """
+import argparse
 import asyncio
 import os
 import sys
@@ -48,17 +53,61 @@ def fmt_t(t):
     return "-" if t is None else f"{t:.0f} s"
 
 
+def print_xai(results, xai_on):
+    print("\n3. WHY THIS ALERT? (explanation of each alert; * = the alert that is the detection)")
+    if not xai_on:
+        print("   XAI off (CABINGUARD_XAI=0)")
+        return
+    for r in results:
+        if not r["xai"]:
+            continue
+        print(f"   {r['scenario']}")
+        for x in r["xai"]:
+            star = "*" if r["detected_at"] is not None and abs(x["t"] - r["detected_at"]) < 1e-6 else " "
+            if x["units"] == "probability":
+                top = ", ".join(f"{lab} {c:+.2f}" for lab, c, _ in x["top3"])
+            else:
+                top = ", ".join(f"{lab} ({s}, {'up' if c > 0 else 'down'})" for lab, c, s in x["top3"])
+            rules = ", ".join(f"{i} -> {o}" for i, o in x["rules"]) or "no rule holds"
+            sub = f" | type {x['sub']['type']} (P(Aura) {100 * x['sub']['p_aura']:.1f}%)" if x["sub"] else ""
+            cm = x["compute_ms"]
+            print(f"   {star} {x['t']:6.1f} s {x['model']:8s} top 3: {top or '-'}")
+            print(f"              rule: {rules} | counterfactual: {x['counterfactual']} | badge: {x['agreement']}{sub}")
+            print(f"              latency after the alert: fast {x['fast_ms']} ms, full {x['full_ms']} ms "
+                  f"(compute: SHAP {cm['shap']} ms, fast {cm['fast_total']} ms, counterfactual {cm['counterfactual']} ms)")
+
+
+def print_timing(results, realtime):
+    print("\n4. TIMING (ms; p50 / p95 / max)")
+    print(f"   {'scenario':36s} {'loop step':>20s} {'loop late':>20s}   model answer time: Cardiac | Seizure | Stroke")
+    f = lambda s: "-" if not s else f"{s['p50']:.1f} / {s['p95']:.1f} / {s['max']:.1f}"     # noqa: E731
+    for r in results:
+        tm = r["timing"]
+        models = " | ".join(f(tm["model_ms"][m]) for m in ("Cardiac", "Seizure", "Stroke"))
+        print(f"   {r['scenario']:36s} {f(tm['tick_ms']):>20s} {f(tm['late_ms']) if realtime else 'n/a (full speed)':>20s}   {models}")
+
+
 async def main():
     from pipeline.scenarios import build_scenarios
     from server.car_loop import CarLoop
     from server.model_workers import start_workers
+    from server.xai_workers import start_xai
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--realtime", action="store_true", help="play at the real rate (measures loop lateness)")
+    ap.add_argument("--only", nargs="*", help="scenario names to play (default: all)")
+    args = ap.parse_args()
 
     accelerometer_check()
     print("\nLoading data and models ...")
     scenarios = build_scenarios(log=lambda m: print("  ", m))
+    if args.only:
+        scenarios = [s for s in scenarios if s.name in args.only]
     workers, infos = await start_workers()
     for i in infos:
         print(f"   {i['model']:8s} {', '.join(i['files'])} | {i['rule']}")
+    xai, xai_info = await start_xai()
+    print("   XAI: " + ("off (CABINGUARD_XAI=0)" if xai is None else f"on, explained live: {', '.join(xai_info['explained'])}"))
     errors = []
 
     async def send(m):
@@ -66,17 +115,19 @@ async def main():
             errors.append(m["text"])
             print("   ERROR:", m["text"])
 
-    loop = CarLoop(scenarios, workers, send, infos)
+    loop = CarLoop(scenarios, workers, send, infos, xai=xai, xai_info=xai_info)
     results = []
-    print("\n2. SCENARIOS (played at full speed, same code as the dashboard)")
+    print(f"\n2. SCENARIOS (played {'in REAL TIME' if args.realtime else 'at full speed'}, same code as the dashboard)")
     for sc in scenarios:
         t0 = time.perf_counter()
-        r = await loop.run(sc, realtime=False)
+        r = await loop.run(sc, realtime=args.realtime)
         results.append(r)
         print(f"   {sc.name:36s} {sc.duration:5.0f} s of data in {time.perf_counter() - t0:5.1f} s"
               f"{'   SIMULATED' if sc.simulated else ''}")
     for w in workers.values():
         w.close()
+    if xai is not None:
+        xai.close()
 
     print("\nRESULTS")
     head = f"{'scenario':36s} {'expected':9s} {'event at':>8s} {'detected at':>11s} {'delay':>7s}  {'final state':22s} other alarms"
@@ -102,6 +153,8 @@ async def main():
     print("* = the alarm started BEFORE the event and was still on at the event start. For Seizure and Stroke this")
     print("    is a false alarm that happened to last. For Cardiac, the event start is the time of the ICU alarm,")
     print("    and the arrhythmia itself can start some seconds earlier.")
+    print_xai(results, xai is not None)
+    print_timing(results, args.realtime)
     if errors:
         print(f"\n{len(errors)} ERROR(S) during the runs (see above).")
         sys.exit(1)

@@ -8,8 +8,15 @@ Every 200 ms (one "tick"):
        cardiac : every 10 s, on the last 60 s of ECG + PPG (once 60 s are buffered)
        stroke  : at the end of every face + voice clip
   4. when a model answers: send its features and output, and update the final decision
+  5. when the decision becomes an emergency (or the winning model changes during one), start the
+     "Why this alert?" explanation in the XAI helper processes, without waiting for it
 
 `realtime=False` (used by check_scenarios.py) runs the very same code without waiting.
+
+Alert identity: a new alert_id when the decision goes from Normal to an emergency, or when the winning
+model changes during an emergency. A continuing alarm of the same model keeps its alert_id and is not
+explained again. The explanation is computed on the winning model's latest result: the window that fired
+the alarm (for seizure, the block that completed the 2-block rule).
 """
 import asyncio
 import math
@@ -24,6 +31,8 @@ TICK = 0.2                      # s of data per step
 CARDIAC_EVERY = 50              # ticks (10 s)
 BLOCK = 5 * FS_ACC              # 125 accelerometer values = one seizure block
 MODELS = ("Cardiac", "Seizure", "Stroke")
+XAI_KEEP = 20                   # explanations kept so past alerts can be reopened
+_run_counter = [0]
 
 
 def clean(o):
@@ -48,6 +57,19 @@ def group(state):
     return state.split(" ")[0]            # "Seizure (convulsive)" -> "Seizure"
 
 
+def _stats(values):
+    if not values:
+        return None
+    v = np.asarray(values, float)
+    return {"n": int(len(v)), "p50": round(float(np.median(v)), 2), "p95": round(float(np.percentile(v, 95)), 2),
+            "max": round(float(v.max()), 2)}
+
+
+def public(expl):
+    """The explanation as sent to the browser (keys starting with '_' stay on the server)."""
+    return {k: v for k, v in expl.items() if not k.startswith("_")}
+
+
 class Drive:
     """Everything about one scenario playback: signal buffers, model results, decision, log."""
 
@@ -62,19 +84,28 @@ class Drive:
         self.history = {m: [] for m in MODELS}           # (time, p, alarm) of each run
         self.messages = []                               # model + decision messages (for late browsers)
         self.t = 0.0
+        _run_counter[0] += 1
+        self.run_id = f"r{_run_counter[0]}"
+        self.alert_id, self.n_alerts = None, 0           # current alert (None while Normal)
+        self.xai = {}                                    # alert_id -> latest explanation sent
+        self.xai_tasks = []
+        self.tick_ms, self.late_ms = [], []              # loop timing (measures that XAI never slows it)
+        self.model_ms = {m: [] for m in MODELS}          # time from job start to model answer
 
 
 class CarLoop:
-    def __init__(self, scenarios, workers, send, model_info):
+    def __init__(self, scenarios, workers, send, model_info, xai=None, xai_info=None):
         self.scenarios = {s.name: s for s in scenarios}
         self.order = [s.name for s in scenarios]
         self.workers, self.send, self.model_info = workers, send, model_info
+        self.xai, self.xai_info = xai, xai_info or {"enabled": False}
         self.task, self.drive, self.playlist, self.results = None, None, [], []
 
     # ------------------------------------------------------------------ control
     def hello(self):
         return {"type": "hello", "scenarios": [s.info() for s in self.scenarios.values()],
-                "models": self.model_info, "playing": self.task is not None and not self.task.done()}
+                "models": self.model_info, "playing": self.task is not None and not self.task.done(),
+                "xai": self.xai_info}
 
     def snapshot(self):
         """Messages a browser opened in the middle of a scenario needs to catch up."""
@@ -161,15 +192,19 @@ class CarLoop:
                     pending.append(asyncio.create_task(job))
                 else:
                     await job                      # check mode: same order every time
+            dv.tick_ms.append(1000 * (time.perf_counter() - t0))
             if realtime and not src.realtime:
                 next_wall += TICK
+                dv.late_ms.append(1000 * max(0.0, clock() - next_wall))     # > 0: the loop is behind schedule
                 await asyncio.sleep(max(0.0, next_wall - clock()))
         await asyncio.gather(*pending)
+        await asyncio.gather(*dv.xai_tasks)            # explanations finish after detection, never before it
         summary = self.summarize(dv)
         await self.send({"type": "end", "summary": summary})
         return summary
 
     async def _job(self, dv, name, args, extra, t, sensors_ms):
+        t_job = time.perf_counter()
         try:
             r = await self.workers[name].step(*args)
         except Exception as e:                       # show the problem, keep the drive going
@@ -177,24 +212,76 @@ class CarLoop:
             return
         if dv is not self.drive:                     # the scenario was changed meanwhile
             return
+        dv.model_ms[name].append(1000 * (time.perf_counter() - t_job))
         t0 = time.perf_counter()
         r["extra"].update(extra)
         dv.last[name] = r
         dv.history[name].append((t, r["p"], r["alarm"]))
         dec = decide(dv.last)
         change = None
+        new_alert = None
         if dec["state"] != dv.state:
             change = {"t": t, "from": dv.state, "to": dec["state"], "by": dec["by"], "confidence": dec["confidence"]}
+            if dec["group"] == "Normal":
+                dv.alert_id = None
+            elif group(change["from"]) != dec["group"]:  # Normal -> emergency, or another model wins
+                dv.n_alerts += 1
+                dv.alert_id = new_alert = f"{dv.run_id}-a{dv.n_alerts}"
+            change["alert_id"] = dv.alert_id
             dv.log.append(change)
             dv.state = dec["state"]
             dv.timeline.append((t, dec["state"]))
         ms = dict(r["ms"], sensors=sensors_ms, decision=round(1000 * (time.perf_counter() - t0), 2))
-        msgs = [{"type": "model", "model": name, "t": t, "ms": ms,
-                 **{k: r[k] for k in ("p", "alarm", "threshold", "rule", "status", "key", "features", "extra")}},
-                {"type": "decision", "t": t, **dec, "change": change}]
+        browser_extra = {k: v for k, v in r["extra"].items() if k != "type_features"}
+        msgs = [{"type": "model", "model": name, "t": t, "ms": ms, "extra": browser_extra,
+                 **{k: r[k] for k in ("p", "alarm", "threshold", "rule", "status", "key", "features")}},
+                {"type": "decision", "t": t, **dec, "change": change, "alert_id": dv.alert_id}]
         dv.messages += msgs
         for m in msgs:
             await self.send(m)
+        if new_alert and self.xai is not None:      # explained in the XAI processes, never awaited here
+            dv.xai_tasks.append(asyncio.create_task(self._explain(dv, new_alert, dec, t)))
+
+    # ------------------------------------------------------------------ "Why this alert?"
+    def _xai_context(self, dv, alert_id, dec, t):
+        """Plain snapshot of the alert: the winning model's result for the window that fired it, its recent
+        history (for the rule trace), every model's latest score (for the arbitration) and the data source."""
+        model = dec["by"]
+        r = dv.last[model]
+        return {"alert_id": alert_id, "model": model, "t": t, "scenario": dv.sc.name,
+                "sources": dict(dv.sc.sources), "simulated": dv.sc.simulated,
+                "result": {"p": r["p"], "alarm": r["alarm"], "threshold": r["threshold"], "rule": r["rule"],
+                           "status": r["status"], "extra": dict(r["extra"])},
+                "history": [list(h) for h in dv.history[model][-12:]],
+                "decision": {k: dec[k] for k in ("state", "group", "confidence", "by", "candidates")},
+                "models": {m: None if dv.last[m] is None else
+                           {"p": dv.last[m]["p"], "alarm": dv.last[m]["alarm"], "threshold": dv.last[m]["threshold"]}
+                           for m in MODELS}}
+
+    async def _explain(self, dv, alert_id, dec, t):
+        model = dec["by"]
+        features = dict(dv.last[model]["features"])
+        ctx = self._xai_context(dv, alert_id, dec, t)
+        t0 = time.perf_counter()
+        try:
+            fast = await self.xai.explain_fast(model, features, ctx)
+            fast["timing_ms"]["since_alert"] = round(1000 * (time.perf_counter() - t0), 1)
+            await self._send_xai(dv, fast)
+            full = await self.xai.explain_full(model, features, ctx, fast)
+            full["timing_ms"]["since_alert"] = round(1000 * (time.perf_counter() - t0), 1)
+            full["timing_ms"]["fast_since_alert"] = fast["timing_ms"]["since_alert"]
+            await self._send_xai(dv, full)
+        except Exception as e:                       # an explanation problem never stops the drive
+            await self.send({"type": "error", "text": f"XAI for {model} at {t:.0f} s failed: {type(e).__name__}: {e}"})
+
+    async def _send_xai(self, dv, expl):
+        msg = clean(public(expl))
+        dv.xai[expl["alert_id"]] = msg
+        while len(dv.xai) > XAI_KEEP:
+            dv.xai.pop(next(iter(dv.xai)))
+        if dv is self.drive:
+            dv.messages.append(msg)
+            await self.send(msg)
 
     # ------------------------------------------------------------------ result of one scenario
     def summarize(self, dv):
@@ -220,7 +307,20 @@ class CarLoop:
             after = [p for t, p, _ in h if start is not None and t >= start]
             peaks[m] = {"runs": len(h), "alarms": sum(a for _, _, a in h),
                         "max_before": max(before) if before else None, "max_after": max(after) if after else None}
+        xai = []
+        for aid, e in dv.xai.items():
+            held = [r for r in e["rules"]["items"] if r["holds"]]
+            xai.append({"alert_id": aid, "t": e["t"], "model": e["model"], "stage": e["stage"],
+                        "top3": [(c["label"], c["contribution"], c["strength"]) for c in e["shap"]["contributions"][:3]],
+                        "units": e["shap"]["units"], "rules": [(r["id"], r["outcome"]) for r in held],
+                        "counterfactual": e["counterfactual"].get("status"), "agreement": e["agreement"]["label"],
+                        "sub": None if not e.get("sub") else {"type": e["sub"]["type"], "p_aura": e["sub"]["p_aura"]},
+                        "fast_ms": e["timing_ms"].get("fast_since_alert", e["timing_ms"].get("since_alert")),
+                        "full_ms": e["timing_ms"].get("since_alert") if e["stage"] == "full" else None,
+                        "compute_ms": {k: e["timing_ms"].get(k) for k in ("shap", "fast_total", "counterfactual", "full_total")}})
+        timing = {"tick_ms": _stats(dv.tick_ms), "late_ms": _stats(dv.late_ms),
+                  "model_ms": {m: _stats(v) for m, v in dv.model_ms.items()}}
         return {"scenario": sc.name, "expected": sc.expected, "event_start": start, "final": dv.state,
                 "detected_at": detected, "delay": None if detected is None else round(detected - start, 1),
                 "other_alarms": other, "log": dv.log, "models": peaks, "simulated": sc.simulated,
-                "duration": sc.duration}
+                "duration": sc.duration, "xai": xai, "timing": timing}
