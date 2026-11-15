@@ -236,7 +236,7 @@ def build_seizure_type(events):
     xi = pd.DataFrame(imp.transform(X), columns=F)
     gaps = {f: float((xi[f].mean() - mu[f]) / sdv[f]) for f in F}
     p = pipe.predict_proba(X)[:, 1]
-    z = sc.transform(xi)
+    z = sc.transform(xi.to_numpy())
     zs = z[:, sel.support_]
     sel_names = [f for f, s in zip(F, sel.support_) if s]
     phis = np.array([linear_logit(lr.coef_[0], lr.intercept_[0], row)[0] for row in zs])

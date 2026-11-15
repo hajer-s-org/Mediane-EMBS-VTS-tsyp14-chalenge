@@ -217,7 +217,7 @@ class SeizureTypeExplainer:
     def explain(self, type_features, context=None):
         x = _vec(type_features, self.names)
         df = pd.DataFrame([x], columns=self.names)
-        z_all = self.sc.transform(pd.DataFrame(self.imp.transform(df), columns=self.names))[0]
+        z_all = self.sc.transform(self.imp.transform(df))[0]          # the scaler was fitted on arrays (inside the Pipeline)
         zs = z_all[self.support]
         phi, base, out = linear_logit(self.lr.coef_[0], self.lr.intercept_[0], zs)
         p_model = float(self.pipe.predict_proba(df)[0, 1])
