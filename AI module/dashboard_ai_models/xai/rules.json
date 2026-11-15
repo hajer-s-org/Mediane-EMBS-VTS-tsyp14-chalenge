@@ -1,0 +1,30 @@
+{
+ "_about": "Anchors rules from the team's XAI study, matched live against the alert's feature vector. 'study' holds the numbers reported by the study (Anchors' own estimate, then the study's check on real data). The dashboard's own re-check (agreement with the PRODUCTION model and coverage on our data) is computed by build_global.py and stored in xai/artifacts/ (not committed); xai/VALIDATION.md compares both. Precision / agreement = agreement with the model, not clinical accuracy. 'space': raw = feature values as computed; scaled = after the model's own imputer + StandardScaler.",
+ "seizure": [
+  {"id": "R1", "space": "raw", "outcome": "no seizure", "outcome_alarm": false,
+   "conditions": [{"feature": "acc_std_m15", "op": "<=", "value": 8.58}],
+   "text": "movement intensity <= 8.58 mg -> no seizure",
+   "study": {"anchors_precision": 0.99, "anchors_coverage": 0.248, "agreement": 0.996, "coverage": 0.250, "n": 15374},
+   "source": "seizure_xai_GHAYA notebook, section 6 (Anchors); presentation Appendix (slide number not available: PDF not found)"},
+  {"id": "R2", "space": "raw", "outcome": "seizure", "outcome_alarm": true,
+   "conditions": [{"feature": "acc_std_m15", "op": ">", "value": 31.15}, {"feature": "p_3_8_m15", "op": ">", "value": 0.55}],
+   "text": "movement intensity > 31.15 mg and 3-8 Hz energy share > 0.55 -> seizure",
+   "study": {"anchors_precision": 0.98, "anchors_coverage": 0.171, "agreement": 0.974, "coverage": 0.106, "n": 15374},
+   "source": "seizure_xai_GHAYA notebook, section 6 (Anchors); presentation Appendix (slide number not available: PDF not found)"},
+  {"id": "R3", "space": "raw", "outcome": "seizure", "outcome_alarm": true,
+   "conditions": [{"feature": "acc_std_m15", "op": ">", "value": 31.15}, {"feature": "acc_std_d15", "op": ">", "value": 17.36}],
+   "text": "movement intensity > 31.15 mg and rise vs 15 s earlier > 17.36 mg -> seizure",
+   "study": {"anchors_precision": 0.96, "anchors_coverage": 0.226, "agreement": 0.917, "coverage": 0.094, "n": 15374},
+   "source": "seizure_xai_GHAYA notebook, section 6 (Anchors); presentation Appendix (slide number not available: PDF not found)"}
+ ],
+ "seizure_type": [
+  {"id": "T1", "space": "scaled", "outcome": "convulsive", "outcome_alarm": false,
+   "conditions": [{"feature": "acc_puissance_3_8Hz_std", "op": ">", "value": 2.39}, {"feature": "acc_ecart_type_mean", "op": ">", "value": 4.35}],
+   "text": "variability of 3-8 Hz power > 2.39 SD and mean movement variability > 4.35 SD (scaled values) -> Tonic-Clonic / Other (convulsive)",
+   "study": {"anchors_precision": 1.0, "anchors_coverage": 0.097},
+   "source": "presentation Appendix (via the task description); the seizure-type XAI notebook was not found on this computer",
+   "mapping_note": "'variability of 3-8 Hz power' = acc_puissance_3_8Hz_std (SD over the seizure's 5-s blocks of log(1 + 3-8 Hz power)); 'mean acceleration variability' = acc_ecart_type_mean. Scaled with the production model's StandardScaler (the study used its fold-2 scaler, so the cut points can differ slightly). acc_puissance_3_8Hz_std is not used by the production classifier (not selected) but it is still scaled, so the rule can be checked."}
+ ],
+ "cardiac": [],
+ "stroke": []
+}

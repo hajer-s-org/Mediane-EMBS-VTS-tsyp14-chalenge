@@ -2,3 +2,6 @@
 data/
 # MediaPipe face model, downloaded by make_clips.py
 models/face_landmarker.task
+# XAI artifacts are derived from OSDB / NeuroFace / CinC (shared on request under their own terms):
+# rebuilt locally by `python -m xai.build_global`, never committed
+xai/artifacts/
