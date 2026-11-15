@@ -119,7 +119,7 @@ def build_seizure(events):
             z[:, j] = v
             ys.append(float(predict(z).mean()))
         pdp[f] = {"x": xs.tolist(), "y": ys, "n": len(sub), "threshold": thr, "units": "probability",
-                  "grid": f"{PDP_POINTS} points, {PDP_PCT[0]}th-{PDP_PCT[1]}th percentile, mean over {len(sub)} blocks",
+                  "grid": f"{PDP_POINTS} points, 2nd-98th percentile, mean over {len(sub)} blocks",
                   "label": gloss("seizure", f)["label"], "unit": gloss("seizure", f).get("unit", "")}
 
     # global SHAP: the study's 2 example blocks + 300 random blocks (seed 0)

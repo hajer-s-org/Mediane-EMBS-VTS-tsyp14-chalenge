@@ -140,15 +140,25 @@ function drawSparkline(canvas, values, color) {
 // ------------------------------------------------------------------ probability over time + decision timeline
 class ProbChart {
   constructor(canvas, tooltip) {
-    this.canvas = canvas; this.tip = tooltip; this.hoverX = null;
-    canvas.addEventListener("mousemove", (e) => { this.hoverX = e.offsetX; });
+    this.canvas = canvas; this.tip = tooltip; this.hoverX = null; this.hitboxes = []; this.onMarker = null;
+    canvas.addEventListener("mousemove", (e) => {
+      this.hoverX = e.offsetX;
+      canvas.style.cursor = this.hit(e.offsetX, e.offsetY) ? "pointer" : "";
+    });
     canvas.addEventListener("mouseleave", () => { this.hoverX = null; this.tip.hidden = true; });
+    canvas.addEventListener("click", (e) => {      // "Why this alert?": click an alert marker to reopen it
+      const m = this.hit(e.offsetX, e.offsetY);
+      if (m && this.onMarker) this.onMarker(m.id);
+    });
     this.reset(1, null, {});
   }
   reset(duration, event, thresholds) {
-    Object.assign(this, { duration, event, thresholds, series: { Cardiac: [], Seizure: [], Stroke: [] }, states: [[0, "Normal"]] });
+    Object.assign(this, { duration, event, thresholds, series: { Cardiac: [], Seizure: [], Stroke: [] }, states: [[0, "Normal"]],
+                          markers: [] });
   }
   add(model, t, p) { this.series[model].push([t, p]); }
+  marker(t, id, model) { if (!this.markers.some((m) => m.id === id)) this.markers.push({ t, id, model }); }
+  hit(x, y) { return this.hitboxes.find((b) => (x - b.x) ** 2 + (y - b.y) ** 2 <= 11 ** 2) || null; }
   state(t, s) { this.states.push([t, s]); }
   stateAt(t) { let s = "Normal"; for (const [a, x] of this.states) if (a <= t) s = x; return s; }
   pAt(model, t) { let p = null; for (const [a, x] of this.series[model]) if (a <= t) p = x; return p; }
@@ -223,12 +233,24 @@ class ProbChart {
       ctx.fillRect(x0, by, Math.max(1, x1 - x0 - 2), band);       // 2px surface gap between periods
       const label = this.states[i][1];
       ctx.font = "12px system-ui, sans-serif";
-      if (ctx.measureText(label).width + 12 < x1 - x0) {
+      const shift = this.markers.some((m) => Math.abs(m.t - a) < 0.05) ? 20 : 0;     // room for the info icon
+      if (ctx.measureText(label).width + 12 + shift < x1 - x0) {
         const g = groupOf(label);
         ctx.fillStyle = g === "Seizure" || g === "Stroke" ? "#0b0b0b" : "#ffffff";
-        ctx.textAlign = "left"; ctx.fillText(label, x0 + 6, by + band / 2 + 4);
+        ctx.textAlign = "left"; ctx.fillText(label, x0 + 6 + shift, by + band / 2 + 4);
       }
     }
+    // alert markers: an info icon at each alert onset ("Why this alert?"), clickable
+    this.hitboxes = [];
+    for (const m of this.markers) {
+      const cx = X(m.t) + 10, cy = by + band / 2;
+      ctx.fillStyle = "#0d0d0d"; ctx.beginPath(); ctx.arc(cx, cy, 8.5, 0, 2 * Math.PI); ctx.fill();
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, 8.5, 0, 2 * Math.PI); ctx.stroke();
+      ctx.lineWidth = 1; ctx.fillStyle = "#ffffff"; ctx.font = "bold 12px Georgia, serif"; ctx.textAlign = "center";
+      ctx.fillText("i", cx, cy + 4);
+      this.hitboxes.push({ x: cx, y: cy, id: m.id });
+    }
+    ctx.font = "12px system-ui, sans-serif";
     // hover: crosshair + tooltip
     if (this.hoverX !== null && this.hoverX >= L && this.hoverX <= L + pw) {
       const t = (this.hoverX - L) / pw * this.duration;

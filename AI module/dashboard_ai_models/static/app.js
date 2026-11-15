@@ -79,11 +79,13 @@ function handle(m) {
     case "status": return toast(m.text, "", (m.seconds || 4) * 1000);
     case "idle": return onIdle(m);
     case "error": return toast(m.text, "error", 8000);
+    case "xai": return XAI.onMessage(m);
   }
 }
 
 function onHello(m) {
   info = m;
+  XAI.onHello(m.xai);
   const sel = $("scenario");
   sel.innerHTML = m.scenarios.map((s) => `<option>${esc(s.name)}</option>`).join("");
   sel.value = m.scenarios[0] ? m.scenarios[0].name : "";
@@ -116,6 +118,7 @@ function onScenario(m) {
   logLine(0, `<span class="result">Scenario: ${esc(m.name)}</span> <span class="muted">(${esc(m.event_text)})</span>`);
   setBanner({ state: "Normal", group: "Normal", confidence: null, by: null, candidates: {} });
   $("truth").textContent = "normal driving";
+  XAI.onScenario(m);
   resetCards();
   buildPipeline();
   renderFeatures();
@@ -253,9 +256,15 @@ function onDecision(d) {
   setBanner(d);
   if (d.change) {
     prob.state(d.t, d.change.to);
-    logLine(d.t, `${esc(d.change.from)} &rarr; <b>${esc(d.change.to)}</b> <span class="muted">${d.change.by ? `${esc(d.change.by)} model, P ${d.change.confidence.toFixed(2)}` : "no model in alarm"}</span>`);
+    const aid = d.change.alert_id;
+    const isNew = aid && groupOf(d.change.from) !== groupOf(d.change.to);
+    const why = aid ? ` <button class="xai-link" data-alert="${esc(aid)}" title="Why this alert?">&#9432; why?</button>` : "";
+    logLine(d.t, `${esc(d.change.from)} &rarr; <b>${esc(d.change.to)}</b> <span class="muted">${d.change.by ? `${esc(d.change.by)} model, P ${d.change.confidence.toFixed(2)}` : "no model in alarm"}</span>${why}`);
+    if (isNew) XAI.onAlert(d);
+    if (groupOf(d.change.to) === "Normal") XAI.onNormal(d.t);
   }
 }
+prob.onMarker = (id) => XAI.reopen(id);
 
 function logLine(t, html) {
   const el = document.createElement("div");
@@ -315,7 +324,7 @@ function pipelineDone(m) {
 }
 
 // ------------------------------------------------------------------ "show all features" drawer
-$("allFeatures").onclick = () => { $("drawer").hidden = false; renderDrawer(); };
+$("allFeatures").onclick = () => { XAI.closeDrawer(); $("drawer").hidden = false; renderDrawer(); };
 $("closeDrawer").onclick = () => { $("drawer").hidden = true; };
 
 function renderDrawer() {

@@ -49,6 +49,11 @@
       <div id="truth" class="truth">-</div>
     </div>
   </div>
+  <!-- "Why this alert?" summary tier (Evidence and About open in the XAI drawer) -->
+  <section id="xaiPanel" class="xai-panel panel quiet" aria-live="polite">
+    <div class="panel-title">Why this alert?</div>
+    <div class="xai-quiet muted">No alert.</div>
+  </section>
   <div class="log panel">
     <div class="panel-title">Event log</div>
     <div id="log" class="log-list"><div class="muted">No state change yet.</div></div>
@@ -97,9 +102,21 @@
   </div>
   <div id="drawerBody" class="drawer-body"></div>
 </aside>
+<!-- "Why this alert?" evidence + model card drawer -->
+<aside id="xaiDrawer" class="drawer xai-drawer" hidden aria-label="Why this alert? details">
+  <div class="drawer-head">
+    <div class="tabs" id="xaiTabs">
+      <button data-tab="evidence">Evidence</button>
+      <button data-tab="about">About this model</button>
+    </div>
+    <button id="closeXai" class="link">Close</button>
+  </div>
+  <div id="xaiBody" class="drawer-body xai-body"></div>
+</aside>
 <div id="toast" class="toast" hidden></div>
 
 <script src="/static/charts.js"></script>
+<script src="/static/xai.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
