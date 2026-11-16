@@ -292,6 +292,9 @@ def main(argv=None):
         else:
             print(f"Loading {os.path.basename(path)} ...")
             events = S.load_osdb(path)
+    if not todo:
+        print("Nothing built.")
+        return
     for p in todo:
         print(f"Building {p} ...")
         PARTS[p](events)

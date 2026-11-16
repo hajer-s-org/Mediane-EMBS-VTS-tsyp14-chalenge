@@ -26,8 +26,9 @@ Commands are the same on every system unless a step shows two versions:
 * **Python 3.10 to 3.13** (we test with 3.13). **Not 3.14 or newer**: scikit-learn 1.6.1 has no
   ready-made package for it, so `pip install` tries to compile it and fails.
 * **Git**.
-* **Disk space**: about 1.5 GB (Python environment about 1 GB, data about 200 MB, code 30 MB).
-  Making the stroke clips yourself (step 4c) needs about 160 MB more for the NeuroFace files.
+* **Disk space**: about 1 GB (Python environment about 600 MB, data about 200 MB, code with its
+  git history about 100 MB). Making the stroke clips yourself (step 4c) needs about 160 MB more
+  for the NeuroFace files and about 100 MB for MediaPipe.
 * **Internet**, for the install and the PhysioNet download.
 * A browser (Chrome, Edge or Firefox).
 
@@ -85,7 +86,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-The install takes a few minutes. When the environment is active, the prompt starts with `(.venv)`.
+The install takes about 5 minutes. When the environment is active, the prompt starts with `(.venv)`.
 **Every later command needs it**: in a new terminal, go to the folder and run the activate line
 again (second line above). Then check the two pinned versions:
 ```bash
@@ -205,7 +206,8 @@ The clips are made from the raw NeuroFace videos with MediaPipe, exactly like Da
    macOS / Linux: `python make_clips.py ~/Downloads/neuroface`
 
    The first run downloads `models/face_landmarker.task`. Then it writes the 8 `.npz` face clips
-   and copies the 4 `.wav` voice files into `data/stroke_clips/` (about a minute). By a fixed
+   and copies the 4 `.wav` voice files into `data/stroke_clips/` (1 to 2 minutes). MediaPipe
+   first prints a few `WARNING` / `INFO` lines: they are normal. By a fixed
    rule it takes the first 2 healthy people (N001, N002) and the first 2 post-stroke people
    (OP01, OP02); `--people 3` takes more.
 
@@ -223,16 +225,16 @@ NeuroFace features: about 15 minutes the first time, then cached in `data/cache/
 
 **If you skip this step**, the dashboard still starts and still explains every seizure alert, and
 the terminal says `reference data not built for seizure, seizure_type: run python xai/build_global.py`.
-In the panel, the contributions use an approximate baseline (marked "approximate"), the "what
-would change it" part is skipped, and the response curve, the rule re-check and the global
-importance say **"not built yet; run build_global.py"**.
+In the panel, the contributions use an approximate baseline (marked "approximate base"), and the
+counterfactual (the "what-if"), the partial-dependence curve, our re-check of the study's rules and
+the global importance say **"not built yet; run build_global.py"**.
 
 ### 6. Start the dashboard
 
 ```bash
 python run.py
 ```
-The terminal shows what is loaded (10 to 20 s), then `Ready.`, and the browser opens
+The terminal shows what is loaded (10 to 30 s; the first start is the slowest), then `Ready.`, and the browser opens
 **http://127.0.0.1:8000** (if it does not, open that address yourself). On the page:
 
 1. Pick a scenario in the drop-down at the top (for example `Seizure: tonic-clonic`) and press
@@ -258,7 +260,7 @@ code as the dashboard and prints the results (detection delay, false alarms, the
 alert?" summary of each alert, timings). The thresholds come from the model files; they are
 never tuned here.
 ```bash
-python check_scenarios.py                                            # every scenario (a few minutes)
+python check_scenarios.py                                            # every scenario (about a minute)
 python check_scenarios.py --only "Seizure: aura"                     # only some scenarios (exact names, in quotes)
 python check_scenarios.py --realtime --only "Seizure: tonic-clonic"  # at the real rate: shows if the loop runs late
 ```
@@ -291,7 +293,7 @@ The last line must say `OK`. Without step 5, one test is skipped.
 |---|---|
 | `pip install` fails on scikit-learn (`Failed to build`, `metadata-generation-failed`, a message about a C compiler, Microsoft Visual C++ or meson) | Your Python is 3.14 or newer. Install Python 3.13 (step 1), delete the `.venv` folder, and redo step 3. |
 | `CabinGuard cannot start: the models need the pinned library versions` | The environment is not active, or something changed scikit-learn / lightgbm. Activate it (step 3, second line), then `pip install -r requirements.txt`. |
-| `CabinGuard cannot start: a model failed to load` (often with `InconsistentVersionWarning`, `ModuleNotFoundError` or `AttributeError` above it) | Same fix as the line above. If the versions are right, run `git status`: the 4 `.pkl` files in `models/` must be unchanged. |
+| `CabinGuard cannot start: a model failed to load` (often with `InconsistentVersionWarning`, `ModuleNotFoundError` or `AttributeError` above it) | Same fix as the line above. If the versions are right, run `git status`: if a `.pkl` file in `models/` shows as changed, `git checkout -- models` restores the 4 model files. |
 | `ModuleNotFoundError: No module named 'fastapi'` (or `numpy`, `uvicorn`, ...) | The environment is not active: run the activate line of step 3. |
 | PowerShell: `running scripts is disabled on this system` when activating | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, answer `Y`, then activate again. |
 | macOS: `Library not loaded: ... libomp.dylib` | `brew install libomp` |
