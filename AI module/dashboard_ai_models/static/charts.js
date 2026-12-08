@@ -152,29 +152,62 @@ class ProbChart {
     });
     this.reset(1, null, {});
   }
-  reset(duration, event, thresholds) {
-    Object.assign(this, { duration, event, thresholds, series: { Cardiac: [], Seizure: [], Stroke: [] }, states: [[0, "Normal"]],
-                          markers: [] });
+  reset(duration, event, thresholds, marks = [], history = 0) {
+    Object.assign(this, { duration, event, thresholds, marks, history, series: { Cardiac: [], Seizure: [], Stroke: [] },
+                          states: [[0, "Normal"]], markers: [], detection: null, historyText: "" });
   }
-  add(model, t, p) { this.series[model].push([t, p]); }
+  // a run of the monitoring history (t < 0) is not drawn: its answer is carried to 0:00 (no dot)
+  add(model, t, p) {
+    if (t < 0) this.series[model] = [[0, p, true]];
+    else this.series[model].push([t, p]);
+  }
   marker(t, id, model) { if (!this.markers.some((m) => m.id === id)) this.markers.push({ t, id, model }); }
   hit(x, y) { return this.hitboxes.find((b) => (x - b.x) ** 2 + (y - b.y) ** 2 <= 11 ** 2) || null; }
-  state(t, s) { this.states.push([t, s]); }
+  state(t, s) {
+    if (t < 0) this.states = [[0, s]];          // decision at the end of the monitoring history
+    else this.states.push([t, s]);
+  }
   stateAt(t) { let s = "Normal"; for (const [a, x] of this.states) if (a <= t) s = x; return s; }
   pAt(model, t) { let p = null; for (const [a, x] of this.series[model]) if (a <= t) p = x; return p; }
 
   draw(now) {
     const { ctx, w, h } = fitCanvas(this.canvas);
     ctx.clearRect(0, 0, w, h);
-    const L = 62, R = 92, T = 20, band = 24, B = 22 + band + 6;  // plot area margins
+    const L = 62, R = 92, T = 36, band = 24, B = 22 + band + 22;  // plot area margins (last line: history note)
     const pw = w - L - R, ph = h - T - B;
     const X = (t) => L + t / this.duration * pw, Y = (p) => T + (1 - p) * ph;
     ctx.font = "12px system-ui, sans-serif";
-    // event period (ground truth of the recording)
+    // monitoring history: fed to the models before 0:00, not drawn (one grey line of text)
+    if (this.historyText) {
+      ctx.fillStyle = INK.muted; ctx.textAlign = "left"; ctx.font = "11px system-ui, sans-serif";
+      ctx.fillText(this.historyText, L, T + ph + 24 + band + 15);
+      ctx.font = "12px system-ui, sans-serif";
+    }
+    // event period (ground truth of the recording) + "event starts" marker at the annotated start
     if (this.event) {
       const a = X(this.event[0]), b = Math.max(X(this.event[1]), a + 3);
       ctx.fillStyle = "rgba(240,239,236,0.07)"; ctx.fillRect(a, T, b - a, ph);
-      ctx.fillStyle = INK.secondary; ctx.textAlign = "left"; ctx.fillText("event in the recording", a + 4, T - 6);
+      this.vline(ctx, a, T - 4, T + ph, INK.primary, [5, 3]);
+      const left = a + 270 < L + pw;                 // text to the right of the line if it fits
+      ctx.textAlign = left ? "left" : "right";
+      const tx = left ? a + 5 : a - 5;
+      ctx.fillStyle = INK.primary; ctx.fillText("event starts", tx, T - 22);
+      ctx.fillStyle = INK.muted; ctx.font = "11px system-ui, sans-serif";
+      ctx.fillText("simulation only: start taken from the dataset annotation", tx, T - 8);
+      ctx.font = "12px system-ui, sans-serif";
+    }
+    for (const [t, label] of this.marks) {            // other annotated times (e.g. the ICU monitor alarm)
+      const x = X(t);
+      this.vline(ctx, x, T + 14, T + ph, INK.muted, [2, 3]);
+      ctx.fillStyle = INK.muted; ctx.textAlign = "left"; ctx.font = "11px system-ui, sans-serif";
+      ctx.fillText(label, x + 4, T + 24);
+      ctx.font = "12px system-ui, sans-serif";
+    }
+    if (this.detection) {                              // the confirmed alarm
+      const x = X(this.detection.t);
+      this.vline(ctx, x, T + 30, T + ph, STATE_COLOR[this.detection.model], []);
+      ctx.fillStyle = STATE_COLOR[this.detection.model]; ctx.textAlign = "left";
+      ctx.fillText(`confirmed alarm (+${this.detection.dt.toFixed(1)} s)`, x + 5, T + 42);
     }
     // grid + y axis (one axis: probability 0-1)
     ctx.strokeStyle = INK.grid; ctx.lineWidth = 1; ctx.fillStyle = INK.muted; ctx.textAlign = "right";
@@ -184,7 +217,7 @@ class ProbChart {
       ctx.fillText(p.toFixed(1), L - 6, y + 4);
     }
     ctx.textAlign = "center";
-    const step = this.duration > 200 ? 60 : 30;
+    const step = this.duration > 200 ? 60 : this.duration > 80 ? 30 : 10;
     for (let t = 0; t <= this.duration + 0.01; t += step) ctx.fillText(fmtTime(t), X(t), T + ph + 16);
     // thresholds: thin dashed reference lines in the model colour
     ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
@@ -204,7 +237,8 @@ class ProbChart {
       const last = pts[pts.length - 1];
       ctx.lineTo(X(Math.max(last[0], Math.min(now, this.duration))), Y(last[1]));
       ctx.stroke();
-      for (const [t, p] of pts.slice(-40)) {
+      for (const [t, p, carried] of pts.slice(-40)) {
+        if (carried) continue;                          // value carried from the monitoring history: no run at 0:00
         ctx.fillStyle = INK.surface; ctx.beginPath(); ctx.arc(X(t), Y(p), 5, 0, 2 * Math.PI); ctx.fill();
         ctx.fillStyle = MODEL_COLOR[m]; ctx.beginPath(); ctx.arc(X(t), Y(p), 3.5, 0, 2 * Math.PI); ctx.fill();
       }
@@ -265,9 +299,16 @@ class ProbChart {
       this.tip.style.top = "10px";
     }
   }
+  vline(ctx, x, y0, y1, color, dash) {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash(dash); ctx.beginPath();
+    ctx.moveTo(Math.round(x) + 0.5, y0); ctx.lineTo(Math.round(x) + 0.5, y1); ctx.stroke();
+    ctx.setLineDash([]); ctx.lineWidth = 1;
+  }
 }
 
+// m:ss; negative times (the monitoring history, before 0:00) get a minus sign
 function fmtTime(t) {
-  t = Math.max(0, Math.round(t));
-  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  const neg = t < -0.5;
+  t = Math.abs(Math.round(t));
+  return `${neg ? "−" : ""}${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 }

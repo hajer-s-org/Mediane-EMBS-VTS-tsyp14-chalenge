@@ -69,6 +69,13 @@ button.link { background: none; border: none; color: var(--text-2); text-decorat
 .banner-main { flex: 1; }
 .state { font-size: 34px; font-weight: 800; letter-spacing: .02em; line-height: 1.05; }
 .why { font-size: 14px; opacity: .92; margin-top: 4px; }
+/* confirmation progress + detection time, under the decision */
+.confirm-line, .detect-line { font-size: 14px; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.confirm-line:empty, .detect-line:empty { display: none; }
+.confirm-line div::before { content: "\25B6  "; font-size: 11px; }
+.detect-line { background: rgba(0,0,0,.22); border-radius: 6px; padding: 3px 8px; display: inline-block; }
+.detect-line .miss { text-decoration: underline; }
+.log-list .hist { color: var(--muted); }
 .banner-side { text-align: right; min-width: 120px; }
 .big { font-size: 34px; font-weight: 700; }
 .truth { font-size: 18px; font-weight: 600; }
@@ -141,7 +148,7 @@ button.link { background: none; border: none; color: var(--text-2); text-decorat
 .chart-head { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; margin: 10px 0 4px; flex-wrap: wrap; }
 .legend { font-size: 12px; color: var(--text-2); }
 .chart-wrap { position: relative; }
-#prob { width: 100%; height: 236px; display: block; }
+#prob { width: 100%; height: 270px; display: block; }
 .tip { position: absolute; background: #0d0d0d; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12.5px;
   pointer-events: none; min-width: 150px; }
 .tip .key { margin-left: 0; }

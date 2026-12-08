@@ -75,6 +75,8 @@ function handle(m) {
     case "waiting": return onWaiting(m);
     case "model": return onModel(m);
     case "decision": return onDecision(m);
+    case "history": return onHistory(m);
+    case "detection": return onDetection(m);
     case "end": return onEnd(m.summary);
     case "status": return toast(m.text, "", (m.seconds || 4) * 1000);
     case "idle": return onIdle(m);
@@ -105,13 +107,16 @@ function onScenario(m) {
   face.reset();
   const thr = {};
   for (const x of info.models) thr[x.model] = x.threshold;
-  prob.reset(m.duration, m.event, thr);
+  prob.reset(m.duration, m.event, thr, m.marks || [], m.history || 0);
+  $("confirmLine").innerHTML = ""; $("detectLine").innerHTML = "";
   Object.assign(clock, { last: 0, wall: performance.now(), shown: 0, active: true });
   $("clockTotal").textContent = ` / ${fmtTime(m.duration)}`;
   $("playlist").textContent = m.total > 1 ? `scenario ${m.index + 1} of ${m.total}` : "";
   $("sources").innerHTML = (m.simulated ? `<span class="badge-sim">SIMULATED</span>` : "") +
     Object.entries(m.sources).map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join("");
-  $("notes").innerHTML = m.notes.map((n) => `<div>${esc(n)}</div>`).join("");
+  const target = m.target ? [`Target on the slide: confirmed ${m.target.text} after the event starts.`] : [];
+  const annot = m.annotation ? [`Event start (simulation only): ${m.annotation}`] : [];
+  $("notes").innerHTML = m.notes.concat(annot, target).map((n) => `<div>${esc(n)}</div>`).join("");
   $("ecgSrc").textContent = m.sources["ECG + PPG"] || "";
   $("faceLabel").textContent = "";
   $("log").innerHTML = "";
@@ -149,8 +154,51 @@ function onModel(m) {
   prob.add(m.model, m.t, m.p);
   renderFeatures(m.model);
   renderCard(m);
-  pipelineDone(m);
+  if (!m.history) pipelineDone(m);
+  renderConfirm();
   if (!$("drawer").hidden) renderDrawer();
+}
+
+// "Seizure: block 1 of 2 above 0.70": the alarm rule's progress while a model is over its threshold
+function renderConfirm() {
+  const lines = [];
+  for (const mdl of MODELS) {
+    const m = last[mdl];
+    if (!m || !m.confirm) continue;
+    const c = m.confirm, cmp = c.cmp === ">" ? "above" : "at or above";
+    if (m.alarm) {
+      lines.push(mdl === "Cardiac" && c.have < c.need
+        ? `Cardiac: confirmed (one window at or above ${c.high.toFixed(2)}: P ${m.p.toFixed(2)})`
+        : `${mdl}: confirmed (${Math.min(c.have, c.need)} of ${c.need} ${c.unit}${c.need > 1 ? "s" : ""} ${cmp} ${c.threshold.toFixed(2)})`);
+    } else if (c.have > 0) {
+      lines.push(`${mdl}: ${c.unit} ${c.have} of ${c.need} ${cmp} ${c.threshold.toFixed(2)}` +
+        (mdl === "Cardiac" ? ` (or one window at or above ${c.high.toFixed(2)})` : ""));
+    }
+  }
+  $("confirmLine").innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join("");
+}
+
+// the monitoring history: real data fed to the models before 0:00 (never counted in a detection time)
+function onHistory(m) {
+  if (m.stage === "start") {
+    if (!m.cached) toast(`Loading the monitoring history: ${fmtTime(m.seconds)} of real data before 0:00 ...`, "", 6000);
+    return;
+  }
+  const runs = Object.entries(m.runs).filter(([, n]) => n).map(([k, n]) =>
+    `${k.toLowerCase()} ${n} ${{ Cardiac: "windows", Seizure: "blocks", Stroke: "clips" }[k]}`).join(", ");
+  const alarms = m.alarms.length
+    ? `${m.alarms.length} alarm(s), counted as false alarms: ${m.alarms.map((a) => `${a.state} at ${fmtTime(a.t)}`).join(", ")}`
+    : "no alarm";
+  prob.historyText = `Monitoring history before 0:00 (not drawn, not counted): ${fmtTime(m.seconds).replace("−", "")} of real data, ${alarms}.`;
+  logLine(-m.seconds, `<span class="hist">Monitoring history: ${fmtTime(m.seconds).replace("−", "")} of real data fed to the models before 0:00 (${esc(runs)}); ${esc(alarms)}.</span>`);
+}
+
+// the expected alarm is confirmed: time from the annotated event start, and the rule's own wait
+function onDetection(d) {
+  prob.detection = { t: d.alarm_at, model: d.model, dt: d.from_event };
+  const conf = d.confirm === null ? "" : ` &middot; confirmed in ${d.confirm.toFixed(1)} s after the first ${d.model === "Seizure" ? "block" : d.model === "Stroke" ? "clip" : "window"} over the threshold`;
+  const tgt = d.target ? ` (target ${esc(d.target.text)}: <span class="${d.within_target ? "" : "miss"}">${d.within_target ? "met" : "NOT met"}</span>)` : "";
+  $("detectLine").innerHTML = `Detected ${d.from_event.toFixed(1)} s after the event started${conf}${tgt}`;
 }
 
 // +1 / -1 when the newest value jumps much more than the usual step-to-step change, else 0.
@@ -211,8 +259,10 @@ function renderFeatures(only) {
 function resetCards() {
   $("cards").innerHTML = MODELS.map((mdl) => {
     const x = info.models.find((y) => y.model === mdl) || { rule: "", threshold: 0.5 };
-    const first = { Cardiac: "first answer at 1:00 (needs 60 s of signal)", Seizure: "first answer at 0:05",
-                    Stroke: "first answer at the end of the first clip" }[mdl];
+    const first = sc && sc.history
+      ? "buffers already full (monitoring history fed before 0:00)"
+      : { Cardiac: "first answer at 1:00 (needs 60 s of signal)", Seizure: "first answer at 0:05",
+          Stroke: "first answer at the end of the first clip" }[mdl];
     return `<div class="card" id="card-${mdl}" style="border-left-color:${MODEL_COLOR[mdl]}">
       <div class="card-top"><b>${mdl}</b><span class="status">waiting</span><span class="p">&ndash;</span></div>
       <div class="gauge"><div class="fill" style="width:0;background:${MODEL_COLOR[mdl]}"></div>
@@ -230,7 +280,7 @@ function renderCard(m) {
   st.textContent = m.alarm ? "ALARM" : m.status;
   st.className = `status ${m.alarm ? "alarm" : "ok"}`;
   c.querySelector(".fill").style.width = `${Math.min(100, m.p * 100)}%`;
-  let extra = `last run at ${fmtTime(m.t)}, threshold ${m.threshold.toFixed(2)}`;
+  let extra = `last run at ${fmtTime(m.t)}${m.history ? " (monitoring history)" : ""}, threshold ${m.threshold.toFixed(2)}`;
   if (m.model === "Seizure" && m.extra.type) extra = `Seizure type: <b>${esc(m.extra.type)}</b> (${m.extra.p_type.toFixed(2)}, ${m.extra.type_blocks} blocks) &middot; ` + extra;
   if (m.model === "Stroke") extra = `face ${m.extra.p_face.toFixed(2)}${m.extra.p_voice === null ? " (no voice)" : ` &middot; voice ${m.extra.p_voice.toFixed(2)}`} &middot; ` + extra;
   if (m.model === "Cardiac") extra += ` (one window &ge; ${m.extra.high_threshold.toFixed(2)} also fires)`;
@@ -256,10 +306,16 @@ function onDecision(d) {
   setBanner(d);
   if (d.change) {
     prob.state(d.t, d.change.to);
+    const how = `${d.change.by ? `${esc(d.change.by)} model, P ${d.change.confidence.toFixed(2)}` : "no model in alarm"}`;
+    if (d.history) {                 // monitoring history: logged, never explained, counted as a false alarm
+      const fa = groupOf(d.change.to) !== "Normal" ? ", counted as a false alarm" : "";
+      logLine(d.t, `<span class="hist">${esc(d.change.from)} &rarr; <b>${esc(d.change.to)}</b> (monitoring history${fa}; ${how})</span>`);
+      return;
+    }
     const aid = d.change.alert_id;
     const isNew = aid && groupOf(d.change.from) !== groupOf(d.change.to);
     const why = aid ? ` <button class="xai-link" data-alert="${esc(aid)}" title="Why this alert?">&#9432; why?</button>` : "";
-    logLine(d.t, `${esc(d.change.from)} &rarr; <b>${esc(d.change.to)}</b> <span class="muted">${d.change.by ? `${esc(d.change.by)} model, P ${d.change.confidence.toFixed(2)}` : "no model in alarm"}</span>${why}`);
+    logLine(d.t, `${esc(d.change.from)} &rarr; <b>${esc(d.change.to)}</b> <span class="muted">${how}</span>${why}`);
     if (isNew) XAI.onAlert(d);
     if (groupOf(d.change.to) === "Normal") XAI.onNormal(d.t);
   }
@@ -277,10 +333,12 @@ function resultText(s) {
     return s.other_alarms.length ? `false alarm(s): ${s.other_alarms.map(([t, x]) => `${x} at ${fmtTime(t)}`).join(", ")}` : "stayed Normal the whole time";
   }
   const det = s.detected_at === null ? "MISSED"
-    : s.delay < 0 ? `in alarm since ${fmtTime(s.detected_at)}, BEFORE the event start (${s.delay.toFixed(0)} s)`
-    : `detected at ${fmtTime(s.detected_at)} (+${s.delay.toFixed(0)} s after the event start)`;
-  const other = s.other_alarms.length ? `; other alarms: ${s.other_alarms.map(([t, x]) => `${x} at ${fmtTime(t)}`).join(", ")}` : "";
-  return `expected ${s.expected}: ${det}${other}`;
+    : s.delay < 0 ? `in alarm since ${fmtTime(s.detected_at)}, BEFORE the event start (${s.delay.toFixed(0)} s): counted as a false alarm`
+    : `detected ${s.delay.toFixed(1)} s after the event start` + (s.confirm !== null ? `, confirmed ${s.confirm.toFixed(1)} s after the first window over the threshold` : "")
+      + (s.target ? ` (target ${s.target.text}: ${s.verdict === "PASS" ? "met" : "NOT met"})` : "");
+  const fa = s.history_alarms.map(([t, x]) => `${x} at ${fmtTime(t)} (monitoring history)`)
+    .concat(s.other_alarms.map(([t, x]) => `${x} at ${fmtTime(t)}`));
+  return `expected ${s.expected}: ${det}${fa.length ? `; false alarms: ${fa.join(", ")}` : ""}`;
 }
 
 function onEnd(s) {
