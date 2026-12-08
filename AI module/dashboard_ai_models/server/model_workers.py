@@ -39,6 +39,18 @@ def _step(*args):
     return _detector.step(*args)
 
 
+def _snapshot():
+    """The detector's memory (alarm counters, seizure history), saved after a monitoring history."""
+    return _detector.get_state()
+
+
+def _restore(state):
+    """New detector with the memory saved by _snapshot (a Play that starts after a monitoring history)."""
+    _reset()
+    _detector.set_state(state)
+    return True
+
+
 def _warm_up():
     """The first MFCC call compiles code (several seconds): done at start-up, not during the demo."""
     import numpy as np
@@ -64,6 +76,12 @@ class ModelWorker:
 
     async def reset(self):
         return await self._call(_reset)
+
+    async def snapshot(self):
+        return await self._call(_snapshot)
+
+    async def restore(self, state):
+        return await self._call(_restore, state)
 
     async def warm_up(self):
         return await self._call(_warm_up)

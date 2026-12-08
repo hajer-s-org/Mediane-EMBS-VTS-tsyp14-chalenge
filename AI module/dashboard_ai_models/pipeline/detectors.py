@@ -5,8 +5,14 @@ features with the code copied from the notebooks, runs the model and applies the
 of the notebook. `step()` returns one result dict:
 
     p, alarm, threshold, rule (text), status (text), key (main features with names),
-    features (all of them), ms (time of each pipeline step), extra (model-specific values)
+    features (all of them), ms (time of each pipeline step), extra (model-specific values),
+    over (this window is on the alarm side of the threshold),
+    confirm (progress of the alarm rule: {have, need, unit, threshold, cmp[, high]})
+
+`get_state()` / `set_state()` save and restore the detector's memory (alarm counters, seizure
+history): the car loop computes a scenario's monitoring history once and restores it at each Play.
 """
+import functools
 import os
 import pickle
 import time
@@ -71,8 +77,10 @@ def _load(path):
         return joblib.load(path)
 
 
+@functools.lru_cache(maxsize=None)
 def load_bundle(kind):
-    """Returns (bundle, file name). Stops with a clear message if the file is missing."""
+    """Returns (bundle, file name). Stops with a clear message if the file is missing.
+    Read from disk once per process: a new detector (new scenario) reuses it, it is never modified."""
     name = MODEL_FILES[kind]
     path = os.path.join(MODELS_DIR, name)
     if not os.path.exists(path):
@@ -158,7 +166,15 @@ class CardiacDetector:
         return {"p": p, "alarm": alarm, "threshold": self.thr, "rule": self.rule, "status": status,
                 "key": _key(f, CARDIAC_KEY), "features": {c: f.get(c, np.nan) for c in self.b["features"]},
                 "ms": {"preprocessing": _ms(pre), "features": _ms(total - pre), "model": _ms(model_s)},
-                "extra": {"high_threshold": self.hi}}
+                "extra": {"high_threshold": self.hi}, "over": p >= self.thr,
+                "confirm": {"have": self.run, "need": 2, "unit": "window", "threshold": self.thr, "cmp": ">=",
+                            "high": self.hi}}
+
+    def get_state(self):
+        return {"run": self.run}
+
+    def set_state(self, s):
+        self.run = s["run"]
 
 
 # ----------------------------------------------------------------------------- seizure (Ghaya + Kenza)
@@ -233,7 +249,17 @@ class SeizureDetector:
                 "key": _key(full, SEIZURE_KEY), "features": full,
                 "ms": {"preprocessing": None, "features": _ms(feat_s), "model": _ms(model_s + type_s)},
                 "extra": {"type": stype, "p_type": p_type, "type_blocks": len(self.crisis_windows),
-                          "type_warning": TYPE_WARNING, "type_features": type_row}}
+                          "type_warning": TYPE_WARNING, "type_features": type_row},
+                "over": bool(self.above[-1]),
+                "confirm": {"have": run, "need": self.n, "unit": "block", "threshold": self.thr, "cmp": ">"}}
+
+    def get_state(self):
+        return {"history": list(self.history), "above": list(self.above),
+                "crisis_windows": list(self.crisis_windows), "quiet": self.quiet}
+
+    def set_state(self, s):
+        self.history, self.above = list(s["history"]), list(s["above"])
+        self.crisis_windows, self.quiet = list(s["crisis_windows"]), s["quiet"]
 
 
 # ----------------------------------------------------------------------------- stroke (Daoussar)
@@ -281,7 +307,14 @@ class StrokeDetector:
                 "status": "STROKE" if alarm else "no stroke",
                 "key": _key(ff, STROKE_KEY), "features": feats,
                 "ms": {"preprocessing": _ms(pre), "features": _ms(total - pre), "model": _ms(model_s)},
-                "extra": {"p_face": p_face, "p_voice": p_voice, "clip": clip["label"], "voice": clip.get("voice")}}
+                "extra": {"p_face": p_face, "p_voice": p_voice, "clip": clip["label"], "voice": clip.get("voice")},
+                "over": alarm, "confirm": {"have": int(alarm), "need": 1, "unit": "clip", "threshold": self.thr, "cmp": ">="}}
+
+    def get_state(self):              # one clip = one decision: no memory between clips
+        return {}
+
+    def set_state(self, s):
+        pass
 
 
 DETECTORS = {"Cardiac": CardiacDetector, "Seizure": SeizureDetector, "Stroke": StrokeDetector}
