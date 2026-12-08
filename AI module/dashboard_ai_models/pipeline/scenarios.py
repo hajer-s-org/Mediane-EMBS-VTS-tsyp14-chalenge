@@ -7,9 +7,18 @@ like an event. Different sensors may come from different recordings.
 
     scenario                ECG + PPG (wheel)              accelerometer (seat)        face + voice
     Normal driving          healthy volunteer s3           same volunteer              healthy clips
-    Cardiac: ...            CinC record, 180 s -> end      healthy volunteer s14       healthy clips
+    Cardiac: ...            CinC record, 0 s -> end        healthy volunteer s14       healthy clips
     Seizure: ...            healthy volunteer s7           OSDB event + its heart rate healthy clips
     Stroke                  healthy volunteer s10          same volunteer              healthy, then post-stroke clips
+
+Lead-in and monitoring history (event scenarios only):
+  * the screen starts LEAD_IN = 25 s before the annotated event start (0:00 on screen);
+  * everything the recordings hold BEFORE that is the "monitoring history": at load, the car loop
+    feeds it to the models at full speed (same code, same models), like a car that has been watching
+    the driver for a while. Every buffer and baseline is full at 0:00. The history is never counted in
+    a detection time, and an alarm raised during it is reported as a false alarm.
+  * times on screen: 0 = start of the visible part, negative = monitoring history.
+Normal driving keeps its 240 s from the start of the recording, without history (the false-alarm test).
 
 If the real data of a scenario is missing, the synthetic generator (synthetic.py) replaces
 it and the scenario is marked SIMULATED.
@@ -34,31 +43,52 @@ OSDB_CACHE = os.path.join(DATA_DIR, "cache", "osdb_selected_events.json")
 # CinC 2015 records with a TRUE alarm, all from the held-out test split of Hajer's notebook
 CINC_RECORDS = {"Cardiac: ventricular tachycardia": "v255l", "Cardiac: ventricular fibrillation": "f563l",
                 "Cardiac: asystole": "a142s", "Cardiac: extreme bradycardia": "b455l"}
-CINC_START = 180            # play from 180 s: the alarm (at 300 s in every record) comes at 2:00
+# CinC 2015: the ICU monitor alarm is at 300 s of every record and "the onset of the event must be within
+# 10 seconds of the alarm (i.e., between 4:50 and 5:00 of the record)". The exact onset is not annotated:
+# the event start used here is the EARLIEST possible one (290 s), so detection times are upper bounds.
+CINC_ONSET, CINC_ALARM = 290, 300
 # healthy volunteers held out from training (PTT_TEST in Hajer's notebook), sitting
 PTT_RECORDS = {"normal": "s3_sit", "seizure": "s7_sit", "stroke": "s10_sit", "cardiac": "s14_sit"}
 OSDB_TYPES = {"Seizure: tonic-clonic": "Tonic-Clonic", "Seizure: aura": "Aura"}
 NORMAL_DURATION = 240       # s
-STROKE_DURATION, STROKE_ONSET = 150, 60
+STROKE_DURATION, STROKE_ONSET = 150, 60       # recording built: healthy clips until ~60 s, then post-stroke clips
+LEAD_IN = 25                # s of the visible replay before the annotated event start
 TICK = 0.2
+# the presentation (slide 23): time from the event start to the confirmed alarm
+TARGETS = {"Cardiac": {"seconds": 20, "text": "10-20 s"}, "Seizure": {"seconds": 10, "text": "10 s"},
+           "Stroke": {"seconds": 30, "text": "30 s"}}
+ANNOTATION = {
+    "Cardiac": "CinC 2015: the ICU monitor alarm is at 300 s of the record and the arrhythmia started within the "
+               "10 s before it (290-300 s); the exact onset is not annotated. The event start shown is the earliest "
+               "possible one (290 s), so the times measured from it are upper bounds (up to 10 s too long).",
+    "Seizure": "OSDB seizureTimes (seizure start and end entered by a person, multiples of 10 s), applied to the "
+               "5-s blocks: the event start is the start of the first 5-s block inside them. Precise to about 5-10 s.",
+    "Stroke": "The replay switches from healthy to post-stroke NeuroFace clips here (people after a stroke: not a "
+              "stroke onset filmed live). Precise to the clip start.",
+}
 
 
 @dataclass
 class Scenario:
     name: str
     expected: str                       # Normal / Cardiac / Seizure / Stroke
-    duration: float                     # s
-    event: tuple = None                 # (start, end) in s from the start of the drive, None = no event
+    duration: float                     # s on screen (the visible part)
+    event: tuple = None                 # (start, end) in s from the visible start, None = no event
     event_text: str = ""
     sources: dict = field(default_factory=dict)     # sensor group -> where the data comes from
     notes: list = field(default_factory=list)       # shown on screen
     simulated: bool = False
-    make_source: Callable = None        # returns a fresh SensorSource for one playback
+    make_source: Callable = None        # returns a fresh SensorSource for one playback (history + visible part)
+    history: float = 0.0                # s of real data fed at full speed before the visible start
+    annotation: str = ""                # where the event start comes from, and how precise it is
+    marks: list = field(default_factory=list)       # other annotated times to show: [(t, label)]
 
     def info(self):
         return {"name": self.name, "expected": self.expected, "duration": self.duration,
                 "event": list(self.event) if self.event else None, "event_text": self.event_text,
-                "sources": self.sources, "notes": self.notes, "simulated": self.simulated}
+                "sources": self.sources, "notes": self.notes, "simulated": self.simulated,
+                "history": self.history, "annotation": self.annotation, "marks": [list(m) for m in self.marks],
+                "target": TARGETS.get(self.expected)}
 
 
 def _floor_tick(x):
@@ -169,10 +199,12 @@ def _simulated(name, syn_name, expected, onset, duration, note):
     ppg = np.concatenate([d["ppg"] for d in parts])
     acc = np.concatenate([d["acc"] for d in parts]) * 1000           # g -> milli-g
     src = {k: "SIMULATED (synthetic.py)" for k in ["ECG + PPG", "Accelerometer", "Face + voice"]}
-    event = None if expected == "Normal" else (onset, duration)
-    return Scenario(name, expected, _floor_tick(duration), event,
-                    f"simulated event at {onset:.0f} s" if event else "no event: must stay Normal",
-                    src, [note], True, _player(ecg, ppg, acc, None, clips, src, duration))
+    hist = 0.0 if expected == "Normal" else _floor_tick(max(0.0, onset - LEAD_IN))
+    event = None if expected == "Normal" else (round(onset - hist, 2), round(duration - hist, 2))
+    return Scenario(name, expected, _floor_tick(duration - hist), event,
+                    f"simulated event at {onset - hist:.0f} s" if event else "no event: must stay Normal",
+                    src, [note], True, _player(ecg, ppg, acc, None, clips, src, duration), history=hist,
+                    annotation="Simulated signals: the event starts exactly where the generator starts it." if event else "")
 
 
 # ----------------------------------------------------------------------------- the scenarios
@@ -207,20 +239,28 @@ def build_scenarios(log=print):
                    "asystole": "Cardiac: asystole", "extreme bradycardia": "Cardiac: extreme bradycardia"}[name.split(": ")[1]]
             out.append(_simulated(name, syn, "Cardiac", 120, 150, f"Run python get_data.py to use real recordings ({HOWTO}, step 4)."))
             continue
-        c = S.load_cinc(path, CINC_START)
-        d = _floor_tick(c["length"])
-        src = {"ECG + PPG": f"CinC 2015 {rec}, {CINC_START}-{CINC_START + d:.0f} s ({c['lead']}, PLETH)",
+        c = S.load_cinc(path, 0)                          # the whole record: 0 s -> end
+        total = _floor_tick(c["length"])
+        hist = CINC_ONSET - LEAD_IN                       # history 0-265 s, screen from 265 s of the record
+        d = _floor_tick(total - hist)
+        onset, alarm = CINC_ONSET - hist, CINC_ALARM - hist
+        src = {"ECG + PPG": f"CinC 2015 {rec}, 0-{total:.0f} s ({c['lead']}, PLETH); on screen from {hist:.0f} s",
                "Accelerometer": f"PTT {PTT_RECORDS['cardiac']} (healthy volunteer, fingertip sensor, converted to milli-g)",
                "Face + voice": cam_normal}
         notes = [f"ICU patient, true {c['alarm_type'].replace('_', ' ')} alarm at 300 s of the record (here at "
-                 f"{c['alarm_at']:.0f} s). Record from the held-out test split: never used to train the cardiac model.",
-                 "The minutes before the alarm are the same patient (ICU, not a healthy driver)."]
+                 f"{alarm:.0f} s); the arrhythmia started within the 10 s before it ({onset:.0f}-{alarm:.0f} s here). "
+                 "Record from the held-out test split: never used to train the cardiac model.",
+                 f"Monitoring history: the first {hist:.0f} s of the record (same ICU patient) are fed to the models "
+                 "before 0:00; the minutes before a real emergency are not annotated."]
         if not c["lead"].startswith("lead I"):
             notes.append(f"ECG: {c['lead']}; the car will use lead I. The cardiac model was trained on every lead.")
-        if d <= c["alarm_at"] + 1:
-            notes.append("The recording stops at the alarm: only the window ending at the alarm sees the event.")
-        out.append(Scenario(name, "Cardiac", d, (c["alarm_at"], d), f"true alarm at {c['alarm_at']:.0f} s", src,
-                            notes, False, _player(c["ecg"], c["ppg"], motion["acc"], None, schedule(healthy, 2, d), src, d)))
+        if total <= CINC_ALARM + 1:
+            notes.append("The recording stops at the ICU alarm: only the window ending at the alarm sees the event, "
+                         "so the '2 windows in a row' half of the rule cannot fire.")
+        out.append(Scenario(name, "Cardiac", d, (onset, d), f"arrhythmia starts {onset:.0f}-{alarm:.0f} s", src,
+                            notes, False, _player(c["ecg"], c["ppg"], motion["acc"], None, schedule(healthy, 2, total),
+                                                  src, total),
+                            history=hist, annotation=ANNOTATION["Cardiac"], marks=[(alarm, "ICU monitor alarm")]))
 
     # --- seizure
     events, osdb_file = _osdb_events()
@@ -232,17 +272,23 @@ def build_scenarios(log=print):
                                   f"No OSDB file in data/ (osdb_3min_allSeizures.json.gz): simulated movement ({HOWTO}, step 4)."))
             continue
         o = S.osdb_stream(ev)
-        d = _floor_tick(len(o["acc"]) / S.FS_ACC)
+        total = _floor_tick(len(o["acc"]) / S.FS_ACC)
+        hist = max(0, o["seizure"][0] - LEAD_IN)          # a multiple of 5 s: the 5-s blocks stay as in OSDB
+        d = _floor_tick(total - hist)
+        s0, s1 = o["seizure"][0] - hist, o["seizure"][1] - hist
         src = {"ECG + PPG": f"PTT {PTT_RECORDS['seizure']} (healthy volunteer, sitting)",
-               "Accelerometer": f"{o['label']} from {osdb_file}, with its heart rate",
+               "Accelerometer": f"{o['label']} from {osdb_file}, with its heart rate; on screen from {hist:.0f} s",
                "Face + voice": cam_normal}
-        notes = [f"Seizure from {o['seizure'][0]:.0f} to {o['seizure'][1]:.0f} s (OSDB seizureTimes). The seizure "
+        notes = [f"Seizure from {s0:.0f} to {s1:.0f} s (OSDB seizureTimes). The seizure "
                  "detection model was trained on ALL OSDB events, this one included: demo, not a test.",
+                 f"Monitoring history: the first {hist:.0f} s of the OSDB event (before the seizure) are fed to the "
+                 "models before 0:00, so the 15-s features and the heart-rate baseline are as in the notebook.",
                  "Heart rate for the seizure model: from the OSDB watch (the ECG/PPG shown are a healthy volunteer).",
                  "Seizure type: the 7 values per block are a reconstruction (code_modeles_v2 not available)."]
-        out.append(Scenario(name, "Seizure", d, o["seizure"], f"seizure {o['seizure'][0]:.0f}-{o['seizure'][1]:.0f} s",
+        out.append(Scenario(name, "Seizure", d, (s0, s1), f"seizure {s0:.0f}-{s1:.0f} s",
                             src, notes, False,
-                            _player(p["ecg"], p["ppg"], o["acc"], o["hr"], schedule(healthy, 2, d), src, d)))
+                            _player(p["ecg"], p["ppg"], o["acc"], o["hr"], schedule(healthy, 2, total), src, total),
+                            history=hist, annotation=ANNOTATION["Seizure"]))
 
     # --- stroke
     p = _ptt("stroke")
@@ -250,15 +296,20 @@ def build_scenarios(log=print):
         out.append(_simulated("Stroke", "Stroke: facial droop + slurred speech", "Stroke", STROKE_ONSET, STROKE_DURATION,
                               f"No healthy + post-stroke clips in data/stroke_clips: simulated face and voice ({HOWTO}, step 4)."))
     else:
-        d = STROKE_DURATION
+        total = STROKE_DURATION
         first = schedule(healthy, 2, STROKE_ONSET)
         onset = first[-1][0] + first[-1][1]["duration"] + 0.5 if first else STROKE_ONSET
-        cams = first + schedule(stroke_clips, onset, d)
+        cams = first + schedule(stroke_clips, onset, total)
+        hist = _floor_tick(onset - LEAD_IN)
+        d, on = _floor_tick(total - hist), round(onset - hist, 2)
         src = {"ECG + PPG": f"PTT {PTT_RECORDS['stroke']} (healthy volunteer, sitting)",
                "Accelerometer": f"PTT {PTT_RECORDS['stroke']} (same volunteer, fingertip sensor, converted to milli-g)",
                "Face + voice": f"NeuroFace healthy {_names(healthy)}, then post-stroke {_names(stroke_clips)}"}
-        notes = [f"Healthy clips first, post-stroke clips from {onset:.0f} s. The stroke model answers at the end of each clip.",
+        notes = [f"Healthy clips first, post-stroke clips from {on:.0f} s. The stroke model answers at the end of each "
+                 "clip (it uses the whole clip, as in training).",
+                 f"Monitoring history: {hist:.0f} s of healthy clips and volunteer signals are fed to the models before 0:00.",
                  "The stroke model was trained on all NeuroFace people, these included: demo, not a test."]
-        out.append(Scenario("Stroke", "Stroke", d, (onset, d), f"post-stroke clips from {onset:.0f} s", src, notes,
-                            False, _player(p["ecg"], p["ppg"], p["acc"], None, cams, src, d)))
+        out.append(Scenario("Stroke", "Stroke", d, (on, d), f"post-stroke clips from {on:.0f} s", src, notes,
+                            False, _player(p["ecg"], p["ppg"], p["acc"], None, cams, src, total),
+                            history=hist, annotation=ANNOTATION["Stroke"]))
     return out

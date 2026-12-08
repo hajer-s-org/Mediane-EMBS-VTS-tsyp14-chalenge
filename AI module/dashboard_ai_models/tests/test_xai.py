@@ -232,7 +232,7 @@ class AlertIdentity(unittest.TestCase):
         from server.car_loop import CarLoop, Drive
 
         class Sc:
-            name, sources, simulated, event = "test", {}, False, None
+            name, sources, simulated, event, expected, history = "test", {}, False, None, "Normal", 0.0
 
         class Worker:
             def __init__(self, script):
@@ -241,7 +241,8 @@ class AlertIdentity(unittest.TestCase):
             async def step(self, *a):
                 p, alarm, stype = self.script.pop(0)
                 return {"p": p, "alarm": alarm, "threshold": 0.5, "rule": "", "status": "", "key": [], "features": {},
-                        "ms": {}, "extra": {"type": stype}}
+                        "ms": {}, "extra": {"type": stype}, "over": alarm,
+                        "confirm": {"have": int(alarm), "need": 1, "unit": "block", "threshold": 0.5, "cmp": ">"}}
 
         sent = []
 

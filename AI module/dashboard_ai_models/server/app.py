@@ -65,8 +65,11 @@ async def lifespan(app):
               + (f" | reference data not built for {', '.join(missing)}: run `python xai/build_global.py` "
                  f"({HOWTO}, step 5)" if missing else ""))
     app.state.loop = CarLoop(scenarios, workers, broadcast, infos, xai=xai, xai_info=xai_info)
+    # each scenario's monitoring history, computed once in the background (a Play pressed meanwhile waits a few s)
+    prepare = asyncio.create_task(app.state.loop.prepare_histories())
     print("Ready.")
     yield
+    prepare.cancel()
     await app.state.loop.stop()
     for w in workers.values():
         w.close()

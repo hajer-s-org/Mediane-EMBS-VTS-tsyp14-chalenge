@@ -3,7 +3,9 @@
 without waiting, then prints:
 
   1. the accelerometer format check (OSDB normal block vs healthy-volunteer block)
-  2. for each scenario: expected event, final state, detection delay, other alarms
+  2. for each scenario (after its monitoring history): annotated event start, first window over the
+     threshold, confirmed alarm, event start -> alarm, confirmation time, slide target, PASS / FAIL,
+     false alarms (also those of the monitoring history). All times in signal seconds.
   3. for each alert: the "Why this alert?" top 3 reasons, matched rule, counterfactual, agreement, latency
   4. timing: loop step time and each model's answer time (to show that XAI never slows detection)
 
@@ -126,24 +128,31 @@ async def main():
         t0 = time.perf_counter()
         r = await loop.run(sc, realtime=args.realtime)
         results.append(r)
-        print(f"   {sc.name:36s} {sc.duration:5.0f} s of data in {time.perf_counter() - t0:5.1f} s"
-              f"{'   SIMULATED' if sc.simulated else ''}")
+        print(f"   {sc.name:36s} {sc.history:4.0f} s history + {sc.duration:4.0f} s on screen, played in "
+              f"{time.perf_counter() - t0:5.1f} s{'   SIMULATED' if sc.simulated else ''}")
     for w in workers.values():
         w.close()
     if xai is not None:
         xai.close()
 
-    print("\nRESULTS")
-    head = f"{'scenario':36s} {'expected':9s} {'event at':>8s} {'detected at':>11s} {'delay':>7s}  {'final state':22s} other alarms"
-    print(head + "\n" + "-" * (len(head) + 20))
+    print("\nRESULTS (signal seconds; 0 = start of the visible replay, negative = monitoring history)")
+    head = (f"{'scenario':36s} {'history':>7s} {'event':>6s} {'1st over':>8s} {'alarm':>6s} {'event->alarm':>12s} "
+            f"{'confirm':>7s} {'target':>7s}  {'result':20s} false alarms")
+    print(head + "\n" + "-" * (len(head) + 30))
+    f1 = lambda v: "-" if v is None else f"{v:.1f}"          # noqa: E731
     for r in results:
-        delay = "-" if r["delay"] is None else f"{r['delay']:+.0f} s" + ("*" if r["delay"] < 0 else "")
-        if r["expected"] != "Normal" and r["detected_at"] is None:
-            delay = "MISSED"
-        other = ", ".join(f"{s} at {a:.0f} s" for a, s in r["other_alarms"]) or "none"
+        delay = "-" if r["delay"] is None else f"{r['delay']:+.1f} s"
+        tgt = f"{r['target']['seconds']} s" if r["target"] else "-"
+        fa = [f"{s} at {a:.0f} s (history)" for a, s in r["history_alarms"]]
+        fa += [f"{s} at {a:.0f} s" for a, s in r["other_alarms"]]
         name = r["scenario"] + (" (SIM)" if r["simulated"] else "")
-        print(f"{name:36s} {r['expected']:9s} {fmt_t(r['event_start']):>8s} {fmt_t(r['detected_at']):>11s} "
-              f"{delay:>7s}  {r['final']:22s} {other}")
+        print(f"{name:36s} {r['history']:6.0f}s {f1(r['event_start']):>6s} {f1(r['first_over']):>8s} "
+              f"{f1(r['detected_at']):>6s} {delay:>12s} {f1(r['confirm']):>7s} {tgt:>7s}  {r['verdict']:20s} "
+              f"{', '.join(fa) or 'none'}")
+    print("\nevent = annotated event start (cardiac: 290 s of the CinC record, the EARLIEST possible onset: the ICU")
+    print("alarm is 10 s later); 1st over = first window of the expected model over its threshold after the event start;")
+    print("alarm = confirmed alarm; confirm = alarm - 1st over (the rule's own wait); target = slide 23.")
+    print("ALARM BEFORE EVENT = the expected alarm was already on at the event start (counted as a false alarm).")
     print("\nPER MODEL: highest probability before / after the event start (threshold), alarm windows / runs")
     thr = {i["model"]: i["threshold"] for i in infos}
     for r in results:
@@ -153,10 +162,6 @@ async def main():
             a = "-" if v["max_after"] is None else f"{v['max_after']:.2f}"
             cells.append(f"{m} {b}/{a} (thr {thr[m]:.2f}) {v['alarms']}/{v['runs']}")
         print(f"   {r['scenario']:36s} " + " | ".join(cells))
-    print("\nDelay = time of the first correct final decision minus the event start.")
-    print("* = the alarm started BEFORE the event and was still on at the event start. For Seizure and Stroke this")
-    print("    is a false alarm that happened to last. For Cardiac, the event start is the time of the ICU alarm,")
-    print("    and the arrhythmia itself can start some seconds earlier.")
     print_xai(results, xai is not None)
     print_timing(results, args.realtime)
     if errors:

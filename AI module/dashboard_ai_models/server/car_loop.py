@@ -13,18 +13,26 @@ Every 200 ms (one "tick"):
 
 `realtime=False` (used by check_scenarios.py) runs the very same code without waiting.
 
+Monitoring history (event scenarios, see pipeline/scenarios.py): before 0:00 on screen, the recordings
+before the visible start go through the same tick code at full speed (`_history`), so every buffer and
+baseline is full at 0:00. Times are in signal seconds: 0 = visible start, negative = history. The 10-s
+cardiac grid and the 5-s seizure blocks are counted from the start of the recording, as before.
+Detection times never include the history; an alarm raised during it is reported as a false alarm.
+
 Alert identity: a new alert_id when the decision goes from Normal to an emergency, or when the winning
 model changes during an emergency. A continuing alarm of the same model keeps its alert_id and is not
 explained again. The explanation is computed on the winning model's latest result: the window that fired
 the alarm (for seizure, the block that completed the 2-block rule).
 """
 import asyncio
+import copy
 import math
 import time
 
 import numpy as np
 
 from pipeline.engine import decide, hr_from_ppg
+from pipeline.scenarios import TARGETS
 from pipeline.sources import FS_ACC, FS_CARD
 
 TICK = 0.2                      # s of data per step
@@ -70,6 +78,21 @@ def public(expl):
     return {k: v for k, v in expl.items() if not k.startswith("_")}
 
 
+async def _quiet(msg):
+    return None
+
+
+def detection_times(sc, first_over, alarm_at):
+    """Detection times of a scenario, in signal seconds (the monitoring history is never counted):
+      from_event = confirmed alarm - annotated event start   (compared with the slide's target)
+      confirm    = confirmed alarm - first window over the threshold after the event start (the rule's wait)"""
+    start, target = sc.event[0], TARGETS.get(sc.expected)
+    from_event = round(alarm_at - start, 1)
+    return {"model": sc.expected, "event_start": start, "first_over": first_over, "alarm_at": alarm_at,
+            "from_event": from_event, "confirm": None if first_over is None else round(alarm_at - first_over, 1),
+            "target": target, "within_target": bool(target and from_event <= target["seconds"])}
+
+
 class Drive:
     """Everything about one scenario playback: signal buffers, model results, decision, log."""
 
@@ -79,7 +102,10 @@ class Drive:
         self.acc = []                                    # accelerometer values not yet in a block
         self.last = {m: None for m in MODELS}            # latest result of each model
         self.state = "Normal"
-        self.timeline = [(0.0, "Normal")]                # (time, state) at each change
+        self.timeline = [(-scenario.history, "Normal")]  # (time, state) at each change; < 0 = monitoring history
+        self.first_over = None                           # first window of the expected model over its threshold,
+                                                         # after the event start
+        self.detected = None                             # confirmed expected alarm, at/after the event start
         self.log = []                                    # state changes
         self.history = {m: [] for m in MODELS}           # (time, p, alarm) of each run
         self.messages = []                               # model + decision messages (for late browsers)
@@ -100,6 +126,8 @@ class CarLoop:
         self.workers, self.send, self.model_info = workers, send, model_info
         self.xai, self.xai_info = xai, xai_info or {"enabled": False}
         self.task, self.drive, self.playlist, self.results = None, None, [], []
+        self.lock = asyncio.Lock()                   # one drive (or history preparation) uses the models at a time
+        self.history_cache = {}                      # scenario name -> monitoring history answers + model memory
 
     # ------------------------------------------------------------------ control
     def hello(self):
@@ -144,47 +172,39 @@ class CarLoop:
         return {"type": "scenario", **sc.info(), "index": i, "total": max(len(self.playlist), 1)}
 
     async def run(self, sc, realtime=True, index=0, total=1):
-        await asyncio.gather(*(w.reset() for w in self.workers.values()))
+        if self.lock.locked():
+            await self.send({"type": "status", "text": "Preparing the monitoring history of the scenarios (a few s) ...",
+                             "seconds": 6})
+        async with self.lock:                         # the helper processes serve one drive at a time
+            return await self._run(sc, realtime)
+
+    async def _run(self, sc, realtime):
         src = sc.make_source()
         dv = self.drive = Drive(sc)
         if not self.playlist:
             self.playlist = [sc.name]
         await self.send(self._scenario_msg(sc))
+        n_hist = round(sc.history / TICK)
+        if n_hist:
+            await self._history(dv, src, n_hist)
+        else:
+            await asyncio.gather(*(w.reset() for w in self.workers.values()))
         clock = asyncio.get_running_loop().time
         next_wall = clock()
         pending = []
-        n = round(sc.duration / TICK)
-        for k in range(1, n + 1):
+        for k in range(n_hist + 1, n_hist + round(sc.duration / TICK) + 1):
             t0 = time.perf_counter()
             d = await asyncio.to_thread(src.read, TICK) if src.realtime else src.read(TICK)
-            t = dv.t = round(k * TICK, 1)
-            dv.ecg = np.concatenate([dv.ecg, d["ecg"]])[-60 * FS_CARD:]
-            dv.ppg = np.concatenate([dv.ppg, d["ppg"]])[-60 * FS_CARD:]
-            dv.acc.extend(np.asarray(d["acc"], float).tolist())
+            t = dv.t = round(k * TICK - sc.history, 1)
+            self._buffer(dv, d)
             sensors_ms = round(1000 * (time.perf_counter() - t0), 2)
             ev = sc.event
             await self.send({"type": "signal", "t": t, "ecg": d["ecg"], "ppg": d["ppg"], "acc": d["acc"],
                              "face": [[ft, pts, label] for ft, pts, label in d["face"]],
                              "event": bool(ev and ev[0] <= t <= ev[1] + TICK)})
-
-            jobs = []
-            if len(dv.acc) >= BLOCK:
-                block, dv.acc = np.asarray(dv.acc[:BLOCK]), dv.acc[BLOCK:]
-                if d["hr"] is None:
-                    hr, hr_src = hr_from_ppg(dv.ppg[-10 * FS_CARD:]), "wheel PPG (last 10 s)"
-                else:
-                    hr, hr_src = d["hr"], "sensor in the dataset (OSDB watch)"
-                jobs.append(("Seizure", (block, hr), {"hr_source": hr_src}))
-            if k % CARDIAC_EVERY == 0 and len(dv.ecg) >= 60 * FS_CARD:
-                jobs.append(("Cardiac", (dv.ecg.copy(), dv.ppg.copy()), {}))
-            elif k % CARDIAC_EVERY == 0:
-                await self.send({"type": "waiting", "model": "Cardiac", "t": t,
-                                 "text": f"buffering 60 s of ECG + PPG ({len(dv.ecg) // FS_CARD}/60 s)"})
-            if d["clip"] is not None:
-                c = d["clip"]
-                clip = {key: c.get(key) for key in ("pts", "blend", "t", "audio", "sr", "label", "voice")}
-                jobs.append(("Stroke", (clip,), {"healthy_recording": c.get("healthy")}))
-
+            jobs, waiting = self._jobs(dv, d, k)
+            if waiting:
+                await self.send({"type": "waiting", "model": "Cardiac", "t": t, "text": waiting})
             for name, args, extra in jobs:
                 await self.send({"type": "job", "model": name, "t": t})
                 job = self._job(dv, name, args, extra, t, sensors_ms)
@@ -203,6 +223,92 @@ class CarLoop:
         await self.send({"type": "end", "summary": summary})
         return summary
 
+    # ------------------------------------------------------------------ one tick: buffers and model inputs
+    @staticmethod
+    def _buffer(dv, d):
+        dv.ecg = np.concatenate([dv.ecg, d["ecg"]])[-60 * FS_CARD:]
+        dv.ppg = np.concatenate([dv.ppg, d["ppg"]])[-60 * FS_CARD:]
+        dv.acc.extend(np.asarray(d["acc"], float).tolist())
+
+    @staticmethod
+    def _jobs(dv, d, k):
+        """The model inputs that are complete at tick k (k counts from the start of the recording, so the
+        10-s cardiac grid and the 5-s seizure blocks stay where they are in the recording)."""
+        jobs, waiting = [], None
+        if len(dv.acc) >= BLOCK:
+            block, dv.acc = np.asarray(dv.acc[:BLOCK]), dv.acc[BLOCK:]
+            if d["hr"] is None:
+                hr, hr_src = hr_from_ppg(dv.ppg[-10 * FS_CARD:]), "wheel PPG (last 10 s)"
+            else:
+                hr, hr_src = d["hr"], "sensor in the dataset (OSDB watch)"
+            jobs.append(("Seizure", (block, hr), {"hr_source": hr_src}))
+        if k % CARDIAC_EVERY == 0 and len(dv.ecg) >= 60 * FS_CARD:
+            jobs.append(("Cardiac", (dv.ecg.copy(), dv.ppg.copy()), {}))
+        elif k % CARDIAC_EVERY == 0:
+            waiting = f"buffering 60 s of ECG + PPG ({len(dv.ecg) // FS_CARD}/60 s)"
+        if d["clip"] is not None:
+            c = d["clip"]
+            clip = {key: c.get(key) for key in ("pts", "blend", "t", "audio", "sr", "label", "voice")}
+            jobs.append(("Stroke", (clip,), {"healthy_recording": c.get("healthy")}))
+        return jobs, waiting
+
+    # ------------------------------------------------------------------ monitoring history
+    async def _history(self, dv, src, n_hist):
+        """Feeds the recordings before the visible start to the models at full speed (same tick code, same
+        models), so every buffer and baseline is full at 0:00. Computed once per scenario: the model answers
+        and the models' memory at the end are kept, and replayed / restored at the next Play (the answers are
+        the same: same data, same models). Alarms raised here are reported as false alarms."""
+        sc, t_start = dv.sc, time.perf_counter()
+        send = self._sender(dv)
+        cache = self.history_cache.get(sc.name)
+        await send({"type": "history", "stage": "start", "seconds": sc.history, "cached": cache is not None})
+        if cache is None:
+            await asyncio.gather(*(w.reset() for w in self.workers.values()))
+        queued = []                                   # (task or cached answer, model, extra, t), in time order
+        replay = None if cache is None else {m: list(v) for m, v in cache["results"].items()}
+        for k in range(1, n_hist + 1):
+            d = src.read(TICK)
+            t = dv.t = round(k * TICK - sc.history, 1)
+            self._buffer(dv, d)
+            for name, args, extra in self._jobs(dv, d, k)[0]:
+                if replay is not None:
+                    queued.append((copy.deepcopy(replay[name].pop(0)), name, extra, t))
+                else:                                 # the 3 helper processes compute in parallel
+                    queued.append((asyncio.ensure_future(self.workers[name].step(*args)), name, extra, t))
+        record = {m: [] for m in MODELS}
+        for job, name, extra, t in queued:            # handled in time order, as during a drive
+            r = job if replay is not None else await job
+            if replay is None:
+                record[name].append(copy.deepcopy(r))
+            await self._handle(dv, name, r, extra, t, None, history=True)
+        if cache is None:
+            states = await asyncio.gather(*(self.workers[m].snapshot() for m in MODELS))
+            self.history_cache[sc.name] = {"results": record, "states": dict(zip(MODELS, states))}
+        else:
+            await asyncio.gather(*(self.workers[m].restore(cache["states"][m]) for m in MODELS))
+        alarms = [c for c in dv.log if c["t"] < 0 and c["to"] != "Normal"]
+        msg = {"type": "history", "stage": "done", "seconds": sc.history, "state": dv.state,
+               "alarms": [{"t": c["t"], "state": c["to"]} for c in alarms],
+               "runs": {m: len(dv.history[m]) for m in MODELS}, "compute_s": round(time.perf_counter() - t_start, 2)}
+        dv.messages.append(msg)
+        await send(msg)
+
+    def _sender(self, dv):
+        """Messages go to the browser only for the drive on screen (not for a history being prepared)."""
+        return self.send if dv is self.drive else _quiet
+
+    async def prepare_histories(self):
+        """Computes every scenario's monitoring history once, in the background after start-up, so that the
+        first Play starts at once. A Play pressed meanwhile waits for the scenario being prepared."""
+        for sc in self.scenarios.values():
+            if sc.history and sc.name not in self.history_cache:
+                async with self.lock:
+                    if sc.name in self.history_cache:
+                        continue
+                    # a Drive that is not self.drive: nothing is sent to the browser
+                    await self._history(Drive(sc), sc.make_source(), round(sc.history / TICK))
+
+    # ------------------------------------------------------------------ one model answer
     async def _job(self, dv, name, args, extra, t, sensors_ms):
         t_job = time.perf_counter()
         try:
@@ -213,15 +319,23 @@ class CarLoop:
         if dv is not self.drive:                     # the scenario was changed meanwhile
             return
         dv.model_ms[name].append(1000 * (time.perf_counter() - t_job))
+        await self._handle(dv, name, r, extra, t, sensors_ms)
+
+    async def _handle(self, dv, name, r, extra, t, sensors_ms, history=False):
         t0 = time.perf_counter()
         r["extra"].update(extra)
         dv.last[name] = r
         dv.history[name].append((t, r["p"], r["alarm"]))
+        sc = dv.sc
+        if (not history and name == sc.expected and sc.event and t > sc.event[0] and r["over"]
+                and dv.first_over is None):
+            dv.first_over = t                         # first window over the threshold that saw the event
         dec = decide(dv.last)
         change = None
         new_alert = None
         if dec["state"] != dv.state:
-            change = {"t": t, "from": dv.state, "to": dec["state"], "by": dec["by"], "confidence": dec["confidence"]}
+            change = {"t": t, "from": dv.state, "to": dec["state"], "by": dec["by"], "confidence": dec["confidence"],
+                      "history": history}
             if dec["group"] == "Normal":
                 dv.alert_id = None
             elif group(change["from"]) != dec["group"]:  # Normal -> emergency, or another model wins
@@ -233,14 +347,29 @@ class CarLoop:
             dv.timeline.append((t, dec["state"]))
         ms = dict(r["ms"], sensors=sensors_ms, decision=round(1000 * (time.perf_counter() - t0), 2))
         browser_extra = {k: v for k, v in r["extra"].items() if k != "type_features"}
-        msgs = [{"type": "model", "model": name, "t": t, "ms": ms, "extra": browser_extra,
-                 **{k: r[k] for k in ("p", "alarm", "threshold", "rule", "status", "key", "features")}},
-                {"type": "decision", "t": t, **dec, "change": change, "alert_id": dv.alert_id}]
+        msgs = [{"type": "model", "model": name, "t": t, "ms": ms, "extra": browser_extra, "history": history,
+                 **{k: r[k] for k in ("p", "alarm", "threshold", "rule", "status", "key", "features", "over", "confirm")}},
+                {"type": "decision", "t": t, **dec, "change": change, "alert_id": dv.alert_id, "history": history}]
+        det = self._detection(dv, change) if change and not history else None
+        if det:
+            msgs.append(det)
         dv.messages += msgs
+        send = self._sender(dv)
         for m in msgs:
-            await self.send(m)
-        if new_alert and self.xai is not None:      # explained in the XAI processes, never awaited here
+            await send(m)
+        # explained in the XAI processes, never awaited here (alarms of the monitoring history are not explained)
+        if new_alert and self.xai is not None and not history:
             dv.xai_tasks.append(asyncio.create_task(self._explain(dv, new_alert, dec, t)))
+
+    @staticmethod
+    def _detection(dv, change):
+        """The expected alarm starts at or after the annotated event start: the detection message (once)."""
+        sc = dv.sc
+        if (not sc.event or dv.detected is not None or change["t"] < sc.event[0]
+                or group(change["to"]) != sc.expected or group(change["from"]) == sc.expected):
+            return None
+        dv.detected = change["t"]
+        return {"type": "detection", **detection_times(sc, dv.first_over, change["t"])}
 
     # ------------------------------------------------------------------ "Why this alert?"
     def _xai_context(self, dv, alert_id, dec, t):
@@ -299,7 +428,19 @@ class CarLoop:
                 if group(s) == sc.expected and b >= start:
                     detected = a
                     break
-        other = [(a, s) for a, b, s in segs if s != "Normal" and not (detected is not None and a == detected)]
+        alarms = [(a, s) for a, b, s in segs if s != "Normal" and not (detected is not None and a == detected)]
+        history_alarms = [(a, s) for a, s in alarms if a < 0]          # during the monitoring history
+        other = [(a, s) for a, s in alarms if a >= 0]
+        target = TARGETS.get(sc.expected)
+        if start is None:
+            verdict = "PASS" if not alarms else "FAIL (false alarm)"
+        elif detected is None:
+            verdict = "MISSED"
+        elif detected < start:
+            verdict = "ALARM BEFORE EVENT"            # already on at the event start: a false alarm by our rule
+        else:
+            verdict = "PASS" if detected - start <= target["seconds"] else "FAIL (slower than the target)"
+        times = detection_times(sc, dv.first_over, detected) if detected is not None and detected >= start else None
         peaks = {}
         for m in MODELS:
             h = dv.history[m]
@@ -322,5 +463,7 @@ class CarLoop:
                   "model_ms": {m: _stats(v) for m, v in dv.model_ms.items()}}
         return {"scenario": sc.name, "expected": sc.expected, "event_start": start, "final": dv.state,
                 "detected_at": detected, "delay": None if detected is None else round(detected - start, 1),
+                "first_over": dv.first_over, "confirm": times["confirm"] if times else None,
+                "target": target, "verdict": verdict, "history": sc.history, "history_alarms": history_alarms,
                 "other_alarms": other, "log": dv.log, "models": peaks, "simulated": sc.simulated,
                 "duration": sc.duration, "xai": xai, "timing": timing}
