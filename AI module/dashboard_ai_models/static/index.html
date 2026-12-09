@@ -8,12 +8,16 @@
 </head>
 <body>
 
-<!-- 1. top bar: the only control is the scenario -->
+<!-- 1. top bar: the only controls are the scenario and where it starts -->
 <header class="topbar">
   <div class="brand"><b>CabinGuard</b><span>in-cabin medical event detection</span></div>
   <div class="controls">
     <label for="scenario" class="sr">Scenario</label>
     <select id="scenario" disabled></select>
+    <span id="startPick" class="start-pick">
+      <label for="start" class="start-label" title="Where 0:00 (Play) is: at the annotated event start, or 25 s before it. The monitoring history before 0:00 is always fed to the models; its last 30 s are drawn in grey.">Start</label>
+      <select id="start" disabled title="Where 0:00 (Play) is: at the annotated event start, or 25 s before it."></select>
+    </span>
     <button id="play" disabled>&#9654; Play</button>
     <button id="playall" disabled>Play all scenarios</button>
     <button id="stop" disabled>&#9632; Stop</button>
@@ -80,6 +84,9 @@
       <div class="small">FINAL DECISION</div>
       <div id="state" class="state">WAITING</div>
       <div id="stateWhy" class="why">Choose a scenario and press Play.</div>
+      <div id="confirmLine" class="confirm-line" aria-live="polite"></div>
+      <div id="detectLine" class="detect-line" aria-live="polite"></div>
+      <div id="historyLine" class="history-line"></div>
     </div>
     <div class="banner-side">
       <div class="small">confidence</div>
@@ -90,6 +97,11 @@
       <div id="truth" class="truth">-</div>
     </div>
   </div>
+  <!-- "Why this alert?" summary tier (Evidence and About open in the XAI drawer) -->
+  <section id="xaiPanel" class="xai-panel panel quiet" aria-live="polite">
+    <div class="panel-title">Why this alert?</div>
+    <div class="xai-quiet muted">No alert.</div>
+  </section>
   <div class="log panel">
     <div class="panel-title">Event log</div>
     <div id="log" class="log-list"><div class="muted">No state change yet.</div></div>
@@ -115,6 +127,9 @@
 
 <!-- 6. pipeline strip -->
 <section class="pipeline panel" id="pipeline"></section>
+<div class="pipeline-note">Times of each model's latest run, measured inside its helper process. Model step = building
+  its input row + the call to the saved model + the alarm rule (seizure: + the seizure-type model during a seizure).
+  Not included: sending data between processes.</div>
 
 <main class="grid">
   <!-- 2. live signals -->
@@ -155,9 +170,21 @@
   </div>
   <div id="drawerBody" class="drawer-body"></div>
 </aside>
+<!-- "Why this alert?" evidence + model card drawer -->
+<aside id="xaiDrawer" class="drawer xai-drawer" hidden aria-label="Why this alert? details">
+  <div class="drawer-head">
+    <div class="tabs" id="xaiTabs">
+      <button data-tab="evidence">Evidence</button>
+      <button data-tab="about">About this model</button>
+    </div>
+    <button id="closeXai" class="link">Close</button>
+  </div>
+  <div id="xaiBody" class="drawer-body xai-body"></div>
+</aside>
 <div id="toast" class="toast" hidden></div>
 
 <script src="/static/charts.js"></script>
+<script src="/static/xai.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

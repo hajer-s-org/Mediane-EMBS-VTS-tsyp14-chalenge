@@ -1,5 +1,5 @@
 // CabinGuard live screen: receives the car loop's messages over the WebSocket and draws them.
-// The only things the user chooses are the scenario, Play / Play all and Stop.
+// The only things the user chooses are the scenario, where it starts (at the event / 25 s before), Play / Play all and Stop.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +17,7 @@ const DISPLAY_DELAY = 0.3;            // s: the screen plays 0.3 s behind the da
 // ------------------------------------------------------------------ state
 let ws = null, info = { scenarios: [], models: [] }, sc = null;
 let fhist = {}, last = {}, prevFeatures = {}, drawerTab = "Cardiac";
+let warm = {};                       // live data: model -> "warming up, ..." until its first full input
 const clock = { last: 0, wall: 0, shown: 0, active: false };
 const ecg = new StripChart($("ecg"), { fs: 250, span: 10, color: "#3987e5" });
 const ppg = new StripChart($("ppg"), { fs: 250, span: 10, color: "#199e70" });
@@ -57,12 +58,19 @@ function connect() {
   ws.onmessage = (e) => handle(JSON.parse(e.data));
 }
 const send = (cmd) => ws && ws.readyState === 1 && ws.send(JSON.stringify(cmd));
-$("play").onclick = () => send({ cmd: "play", scenario: $("scenario").value });
-$("playall").onclick = () => send({ cmd: "play_all" });
+$("play").onclick = () => send({ cmd: "play", scenario: $("scenario").value, start: $("start").value });
+$("playall").onclick = () => send({ cmd: "play_all", start: $("start").value });
 $("stop").onclick = () => send({ cmd: "stop" });
+$("scenario").onchange = () => showStartPick();
+
+// Live data has no annotated event start and no monitoring history: no Start choice for it
+function showStartPick() {
+  const s = info.scenarios.find((x) => x.name === $("scenario").value);
+  $("startPick").hidden = !!(s && s.live);
+}
 
 function setButtons(ready, isPlaying) {
-  for (const id of ["scenario", "play", "playall"]) $(id).disabled = !ready;
+  for (const id of ["scenario", "start", "play", "playall"]) $(id).disabled = !ready;
   $("stop").disabled = !isPlaying;
   playing = isPlaying;
   // No driver change in the middle of a scenario.
@@ -81,12 +89,16 @@ function handle(m) {
     case "signal": return onSignal(m);
     case "job": return pipelineRunning(m.model);
     case "waiting": return onWaiting(m);
+    case "warmup": warm = m.models || {}; return renderConfirm();
     case "model": return onModel(m);
     case "decision": return onDecision(m);
+    case "history": return onHistory(m);
+    case "detection": return onDetection(m);
     case "end": return onEnd(m.summary);
     case "status": return toast(m.text, "", (m.seconds || 4) * 1000);
     case "idle": return onIdle(m);
     case "error": return toast(m.text, "error", 8000);
+    case "xai": return XAI.onMessage(m);
     case "vehicle": return onVehicle(m);
     case "vehicle_log": return onVehicleLog(m);
   }
@@ -291,9 +303,13 @@ $("vReset").onclick = () => send({ cmd: "robot_reset" });
 
 function onHello(m) {
   info = m;
+  XAI.onHello(m.xai);
   const sel = $("scenario");
   sel.innerHTML = m.scenarios.map((s) => `<option>${esc(s.name)}</option>`).join("");
   sel.value = m.scenarios[0] ? m.scenarios[0].name : "";
+  $("start").innerHTML = (m.starts || []).map((s) => `<option value="${esc(s.key)}">${esc(s.label)}</option>`).join("");
+  $("start").value = m.default_start || "event";
+  showStartPick();
   $("models").innerHTML = m.models.map((x) =>
     `<div><b>${esc(x.model)}</b> ${esc(x.files.join(" + "))}</div>`).join("");
   setButtons(true, m.playing);
@@ -304,25 +320,35 @@ function onHello(m) {
 function onScenario(m) {
   sc = m;
   $("scenario").value = m.name;
+  if (m.start) $("start").value = m.start;
   setButtons(true, true);
-  fhist = {}; last = {}; prevFeatures = {};
+  fhist = {}; last = {}; prevFeatures = {}; warm = {};
+  $("startPick").hidden = !!m.live;
   for (const c of [ecg, ppg, acc]) c.reset();
   face.reset();
   const thr = {};
   for (const x of info.models) thr[x.model] = x.threshold;
-  prob.reset(m.duration, m.event, thr);
+  prob.reset(m.duration, m.event, thr, m.marks || [], m.shown_history || 0, m.reference);
+  $("confirmLine").innerHTML = ""; $("detectLine").innerHTML = ""; $("historyLine").textContent = "";
   Object.assign(clock, { last: 0, wall: performance.now(), shown: 0, active: true });
   $("clockTotal").textContent = ` / ${fmtTime(m.duration)}`;
   $("playlist").textContent = m.total > 1 ? `scenario ${m.index + 1} of ${m.total}` : "";
   $("sources").innerHTML = (m.simulated ? `<span class="badge-sim">SIMULATED</span>` : "") +
     Object.entries(m.sources).map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join("");
-  $("notes").innerHTML = m.notes.map((n) => `<div>${esc(n)}</div>`).join("");
+  const target = m.reference
+    ? [`Result given relative to ${m.reference[1]} (at ${fmtTime(m.reference[0])}), not as a detection time.`]
+    : m.target ? [`Target on the slide: confirmed ${m.target.text} after the event starts.`] : [];
+  const annot = m.annotation ? [`Event start (simulation only): ${m.annotation}`] : [];
+  const start = m.event ? [`Start: ${m.reference ? "30 s before the ICU monitor's alarm (this scenario, whatever the choice)" : m.start_text.toLowerCase()}` +
+    (m.history ? `; 0:00 = Play, the ${fmtTime(m.shown_history).replace("0:", "")} s in grey before it are the end of the monitoring history.` : ".")] : [];
+  $("notes").innerHTML = start.concat(m.notes, annot, target).map((n) => `<div>${esc(n)}</div>`).join("");
   $("ecgSrc").textContent = m.sources["ECG + PPG"] || "";
   $("faceLabel").textContent = "";
   $("log").innerHTML = "";
-  logLine(0, `<span class="result">Scenario: ${esc(m.name)}</span> <span class="muted">(${esc(m.event_text)})</span>`);
+  logLine(0, `<span class="result">Scenario: ${esc(m.name)}</span> <span class="muted">(${esc(m.event_text)}${m.event ? `; start: ${esc(m.start_text.toLowerCase())}` : ""})</span>`);
   setBanner({ state: "Normal", group: "Normal", confidence: null, by: null, candidates: {} });
-  $("truth").textContent = "normal driving";
+  $("truth").textContent = m.live ? "live data (no annotated event)" : "normal driving";
+  XAI.onScenario(m);
   resetCards();
   buildPipeline();
   renderFeatures();
@@ -336,7 +362,8 @@ function onSignal(m) {
     $("faceLabel").textContent = `clip ${lbl}`;
   }
   Object.assign(clock, { last: m.t, wall: performance.now() });
-  $("truth").textContent = m.event ? `EVENT: ${sc ? sc.event_text : ""}` : (sc && sc.event && m.t > sc.event[1] ? "after the event" : "normal driving");
+  $("truth").textContent = sc && sc.live ? "live data (no annotated event)"
+    : m.event ? `EVENT: ${sc ? sc.event_text : ""}` : (sc && sc.event && m.t > sc.event[1] ? "after the event" : "normal driving");
 }
 
 function onWaiting(m) {
@@ -353,8 +380,71 @@ function onModel(m) {
   prob.add(m.model, m.t, m.p);
   renderFeatures(m.model);
   renderCard(m);
-  pipelineDone(m);
+  if (!m.history) pipelineDone(m);
+  renderConfirm();
   if (!$("drawer").hidden) renderDrawer();
+}
+
+// "Seizure: block 1 of 2 above 0.70": the alarm rule's progress while a model is over its threshold
+function renderConfirm() {
+  const lines = MODELS.filter((mdl) => warm[mdl]).map((mdl) => `${mdl}: ${warm[mdl]}`);   // live data only
+  for (const mdl of MODELS) {
+    const m = last[mdl];
+    if (!m || !m.confirm) continue;
+    const c = m.confirm, cmp = c.cmp === ">" ? "above" : "at or above";
+    if (m.alarm) {
+      lines.push(mdl === "Cardiac" && c.have < c.need
+        ? `Cardiac: confirmed (one window at or above ${c.high.toFixed(2)}: P ${m.p.toFixed(2)})`
+        : `${mdl}: confirmed (${Math.min(c.have, c.need)} of ${c.need} ${c.unit}${c.need > 1 ? "s" : ""} ${cmp} ${c.threshold.toFixed(2)})`);
+    } else if (c.have > 0) {
+      lines.push(`${mdl}: ${c.unit} ${c.have} of ${c.need} ${cmp} ${c.threshold.toFixed(2)}` +
+        (mdl === "Cardiac" ? ` (or one window at or above ${c.high.toFixed(2)})` : ""));
+    }
+  }
+  $("confirmLine").innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join("");
+}
+
+// the monitoring history: real data fed to the models before 0:00 (never counted in a detection time).
+// Its alarms are "unverified": the minutes before an ICU alarm are not annotated (Normal driving is the false-alarm test).
+function onHistory(m) {
+  if (m.stage === "start") {
+    if (!m.cached) toast(`Computing the monitoring history: ${fmtTime(m.seconds)} of real data before 0:00 (saved for next time) ...`, "", 6000);
+    return;
+  }
+  if (m.tail) {                       // its last 30 s of signals, drawn in grey left of 0:00
+    ecg.push(m.tail.t_end, m.tail.ecg); ppg.push(m.tail.t_end, m.tail.ppg); acc.push(m.tail.t_end, m.tail.acc);
+  }
+  const runs = Object.entries(m.runs).filter(([, n]) => n).map(([k, n]) =>
+    `${k.toLowerCase()} ${n} ${{ Cardiac: "windows", Seizure: "blocks", Stroke: "clips" }[k]}`).join(", ");
+  const n = m.alarms.length;
+  const count = n ? `${n} earlier alarm${n > 1 ? "s" : ""}, unverified` : "no earlier alarm";
+  const list = n ? ` (${m.alarms.map((a) => `${a.state} at ${fmtTime(a.t)}`).join(", ")})` : "";
+  const len = fmtTime(m.seconds).replace("−", "");
+  $("historyLine").textContent = `Monitoring history: ${count}`;
+  $("historyLine").title = n ? "Alarms raised before 0:00, in the part of the recording nobody annotated. ICU patients often have " +
+    "arrhythmias before the alarm, so they are neither confirmed nor counted as false alarms. Normal driving is the false-alarm test." : "";
+  prob.historyText = `Monitoring history: ${len} of real data before 0:00 (last ${fmtTime(sc ? sc.shown_history : 0).replace("0:", "")} s in grey), ${count}${list}. Never counted in a detection time.`;
+  logLine(-m.seconds, `<span class="hist">Monitoring history: ${len} of real data fed to the models before 0:00 (${esc(runs)}); ${esc(count + list)}.</span>`);
+}
+
+// the expected alarm is confirmed: time from the annotated event start, and the rule's own wait.
+// Ventricular fibrillation: relative to the ICU monitor's alarm instead (not a detection time).
+function refText(dt, label) {
+  return Math.abs(dt) < 0.05 ? `Alarm at the same time as ${label}` : `Alarm ${Math.abs(dt).toFixed(0)} s ${dt < 0 ? "before" : "after"} ${label}`;
+}
+
+function onDetection(d) {
+  if (d.reference) {
+    const txt = refText(d.from_reference, d.reference);
+    prob.detection = { t: d.alarm_at, model: d.model, reference: txt.replace("Alarm ", "") };
+    $("detectLine").innerHTML = `${esc(txt)} <span class="sub">(${d.play_to_alarm.toFixed(1)} s after Play; not a detection time: the model alarms before the earliest possible onset)</span>`;
+    return;
+  }
+  prob.detection = { t: d.alarm_at, model: d.model, dt: d.from_event };
+  const conf = d.confirm === null ? "" : ` &middot; confirmed in ${d.confirm.toFixed(1)} s after the first ${d.model === "Seizure" ? "block" : d.model === "Stroke" ? "clip" : "window"} over the threshold`;
+  const tgt = d.target ? ` (target ${esc(d.target.text)}: <span class="${d.within_target ? "" : "miss"}">${d.within_target ? "met" : "NOT met"}</span>)` : "";
+  $("detectLine").innerHTML = `Detected ${d.from_event.toFixed(1)} s after the event started${conf}${tgt}` +
+    (Math.abs(d.play_to_alarm - d.from_event) > 0.05 ? ` <span class="sub">(${d.play_to_alarm.toFixed(1)} s after Play)</span>` : "");
 }
 
 // +1 / -1 when the newest value jumps much more than the usual step-to-step change, else 0.
@@ -415,8 +505,10 @@ function renderFeatures(only) {
 function resetCards() {
   $("cards").innerHTML = MODELS.map((mdl) => {
     const x = info.models.find((y) => y.model === mdl) || { rule: "", threshold: 0.5 };
-    const first = { Cardiac: "first answer at 1:00 (needs 60 s of signal)", Seizure: "first answer at 0:05",
-                    Stroke: "first answer at the end of the first clip" }[mdl];
+    const first = sc && sc.history
+      ? "buffers already full (monitoring history fed before 0:00)"
+      : { Cardiac: "first answer at 1:00 (needs 60 s of signal)", Seizure: "first answer at 0:05",
+          Stroke: "first answer at the end of the first clip" }[mdl];
     return `<div class="card" id="card-${mdl}" style="border-left-color:${MODEL_COLOR[mdl]}">
       <div class="card-top"><b>${mdl}</b><span class="status">waiting</span><span class="p">&ndash;</span></div>
       <div class="gauge"><div class="fill" style="width:0;background:${MODEL_COLOR[mdl]}"></div>
@@ -434,7 +526,7 @@ function renderCard(m) {
   st.textContent = m.alarm ? "ALARM" : m.status;
   st.className = `status ${m.alarm ? "alarm" : "ok"}`;
   c.querySelector(".fill").style.width = `${Math.min(100, m.p * 100)}%`;
-  let extra = `last run at ${fmtTime(m.t)}, threshold ${m.threshold.toFixed(2)}`;
+  let extra = `last run at ${fmtTime(m.t)}${m.history ? " (monitoring history)" : ""}, threshold ${m.threshold.toFixed(2)}`;
   if (m.model === "Seizure" && m.extra.type) extra = `Seizure type: <b>${esc(m.extra.type)}</b> (${m.extra.p_type.toFixed(2)}, ${m.extra.type_blocks} blocks) &middot; ` + extra;
   if (m.model === "Stroke") extra = `face ${m.extra.p_face.toFixed(2)}${m.extra.p_voice === null ? " (no voice)" : ` &middot; voice ${m.extra.p_voice.toFixed(2)}`} &middot; ` + extra;
   if (m.model === "Cardiac") extra += ` (one window &ge; ${m.extra.high_threshold.toFixed(2)} also fires)`;
@@ -460,9 +552,21 @@ function onDecision(d) {
   setBanner(d);
   if (d.change) {
     prob.state(d.t, d.change.to);
-    logLine(d.t, `${esc(d.change.from)} &rarr; <b>${esc(d.change.to)}</b> <span class="muted">${d.change.by ? `${esc(d.change.by)} model, P ${d.change.confidence.toFixed(2)}` : "no model in alarm"}</span>`);
+    const how = `${d.change.by ? `${esc(d.change.by)} model, P ${d.change.confidence.toFixed(2)}` : "no model in alarm"}`;
+    if (d.history) {                 // monitoring history: logged, never explained, an unverified alarm
+      const fa = groupOf(d.change.to) !== "Normal" ? ", unverified alarm" : "";
+      logLine(d.t, `<span class="hist">${esc(d.change.from)} &rarr; <b>${esc(d.change.to)}</b> (monitoring history${fa}; ${how})</span>`);
+      return;
+    }
+    const aid = d.change.alert_id;
+    const isNew = aid && groupOf(d.change.from) !== groupOf(d.change.to);
+    const why = aid ? ` <button class="xai-link" data-alert="${esc(aid)}" title="Why this alert?">&#9432; why?</button>` : "";
+    logLine(d.t, `${esc(d.change.from)} &rarr; <b>${esc(d.change.to)}</b> <span class="muted">${how}</span>${why}`);
+    if (isNew) XAI.onAlert(d);
+    if (groupOf(d.change.to) === "Normal") XAI.onNormal(d.t);
   }
 }
+prob.onMarker = (id) => XAI.reopen(id);
 
 function logLine(t, html) {
   const el = document.createElement("div");
@@ -471,14 +575,21 @@ function logLine(t, html) {
 }
 
 function resultText(s) {
+  if (s.live) {                       // live data: nobody annotated an event, so no detection time or verdict
+    const al = s.other_alarms.map(([t, x]) => `${x} at ${fmtTime(t)}`);
+    return `live data: ${al.length ? `alarm(s): ${al.join(", ")}` : "no alarm"}`;
+  }
   if (s.expected === "Normal") {
     return s.other_alarms.length ? `false alarm(s): ${s.other_alarms.map(([t, x]) => `${x} at ${fmtTime(t)}`).join(", ")}` : "stayed Normal the whole time";
   }
   const det = s.detected_at === null ? "MISSED"
-    : s.delay < 0 ? `in alarm since ${fmtTime(s.detected_at)}, BEFORE the event start (${s.delay.toFixed(0)} s)`
-    : `detected at ${fmtTime(s.detected_at)} (+${s.delay.toFixed(0)} s after the event start)`;
-  const other = s.other_alarms.length ? `; other alarms: ${s.other_alarms.map(([t, x]) => `${x} at ${fmtTime(t)}`).join(", ")}` : "";
-  return `expected ${s.expected}: ${det}${other}`;
+    : s.reference ? `${refText(s.from_reference, s.reference[1])} (${s.play_to_alarm.toFixed(1)} s after Play; not a detection time)`
+    : s.delay < 0 ? `in alarm since ${fmtTime(s.detected_at)}, BEFORE the event start (${s.delay.toFixed(0)} s): not a detection`
+    : `detected ${s.delay.toFixed(1)} s after the event start` + (s.confirm !== null ? `, confirmed ${s.confirm.toFixed(1)} s after the first window over the threshold` : "")
+      + (s.target ? ` (target ${s.target.text}: ${s.verdict === "PASS" ? "met" : "NOT met"})` : "");
+  const fa = s.other_alarms.map(([t, x]) => `${x} at ${fmtTime(t)}`);
+  const un = s.unverified_alarms.length ? `; monitoring history: ${s.unverified_alarms.length} earlier alarm${s.unverified_alarms.length > 1 ? "s" : ""}, unverified` : "";
+  return `expected ${s.expected}: ${det}${fa.length ? `; other alarms: ${fa.join(", ")}` : ""}${un}`;
 }
 
 function onEnd(s) {
@@ -522,7 +633,7 @@ function pipelineDone(m) {
 }
 
 // ------------------------------------------------------------------ "show all features" drawer
-$("allFeatures").onclick = () => { $("drawer").hidden = false; renderDrawer(); };
+$("allFeatures").onclick = () => { XAI.closeDrawer(); $("drawer").hidden = false; renderDrawer(); };
 $("closeDrawer").onclick = () => { $("drawer").hidden = true; };
 
 function renderDrawer() {
