@@ -21,7 +21,7 @@ from test_dashboard_gateway import DemoApi
 
 
 class Playback:
-    def __init__(self, scenarios, workers, send, infos, robot=None):
+    def __init__(self, scenarios, workers, send, infos, robot=None, **_):
         self.send = send
         self.scenarios = {'Stroke': None}
         self.order = ['Stroke']
@@ -33,7 +33,10 @@ class Playback:
     def snapshot(self):
         return []
 
-    def play(self, names):
+    async def prepare_histories(self):
+        return {}
+
+    def play(self, names, start=None):
         async def run():
             await self.send({'type': 'scenario', 'name': names[0]})
             await self.send({'type': 'model', 'model': 'Stroke', 'p': 0.98, 'alarm': True})
@@ -108,6 +111,7 @@ class DashboardPlayTests(unittest.IsolatedAsyncioTestCase):
             patch.object(self.module, 'verified_manifest', return_value=manifest),
             patch.object(self.module, 'build_scenarios', return_value=[]),
             patch.object(self.module, 'start_workers', new=AsyncMock(return_value=({}, []))),
+            patch.object(self.module, 'start_xai', new=AsyncMock(return_value=(None, {'enabled': False, 'reason': 'test'}))),
             patch.object(self.module, 'CarLoop', Playback),
             patch.dict('os.environ', {'ROBOT_PORT': 'off'}),
             patch.object(self.module, 'load_config', return_value=config),

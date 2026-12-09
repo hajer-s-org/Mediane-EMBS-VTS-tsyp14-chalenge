@@ -1,7 +1,11 @@
 """Web server: serves the page and streams the car loop to the browser over a WebSocket.
 
 At start-up it loads the data (all scenarios) and the 4 models (in their helper processes).
-The browser sends only 3 commands: play one scenario, play all scenarios, stop.
+The browser commands: play one scenario, play all scenarios (both with the start choice: "event" = 0:00
+at the event start, "before" = 25 s before it), stop; the robot car (start, cancel, reset, port); the
+driver who receives the detections (administrator session, unit selection).
+The monitoring history of every scenario is loaded from data/cache/monitoring_history/ (or computed and saved
+there if missing or out of date) in the background right after start-up.
 """
 import asyncio
 import json
@@ -19,11 +23,13 @@ from gateway.client import DeviceClient, DeliveryError
 from gateway.units import (console_api, list_units, public, remember_console_api,
                            save_unit, set_active, unit_key)
 from gateway.replay import verified_manifest
-from pipeline.scenarios import ROOT, build_scenarios
+from pipeline import HOWTO
+from pipeline.scenarios import DEFAULT_START, ROOT, STARTS, build_scenarios, missing_data
 from .car_loop import CarLoop, clean
 from . import observability
 from .model_workers import start_workers
 from .robot_link import RobotLink
+from .xai_workers import start_xai
 
 STATIC = os.path.join(ROOT, "static")
 clients = set()                       # one message queue per open browser tab
@@ -50,11 +56,32 @@ async def lifespan(app):
     print("Loading the data of every scenario ...")
     scenarios = await asyncio.to_thread(build_scenarios, lambda m: print("  ", m))
     for s in scenarios:
-        print(f"   {s.name:36s} {s.duration:5.0f} s  {'SIMULATED' if s.simulated else 'real recordings'}")
+        if s.start == DEFAULT_START:
+            print(f"   {s.name:36s} {s.duration:5.0f} s  {'SIMULATED' if s.simulated else 'real recordings'}")
+    no_data = missing_data()
+    if no_data:
+        print(f"   Optional data missing (the dashboard runs; see {HOWTO}, step 4):")
+        for what, unlocks, how in no_data:
+            print(f"     - {what}: {unlocks}. Get it: {how}")
     print("Loading the 4 models (one helper process per model) ...")
-    workers, infos = await start_workers()
+    try:
+        workers, infos = await start_workers()
+    except Exception as e:            # the helper process printed the real error above
+        print(f"\nCabinGuard cannot start: a model failed to load ({type(e).__name__}: {e}).\n"
+              f"The first error printed above names the cause. Most often: wrong scikit-learn / lightgbm version,\n"
+              f"fix with  pip install -r requirements.txt  ({HOWTO}, 'Troubleshooting').\n", flush=True)
+        raise
     for i in infos:
         print(f"   {i['model']:8s} {', '.join(i['files'])}")
+    print("Starting the explanation layer (2 helper processes) ...")
+    xai, xai_info = await start_xai()
+    if xai is None:
+        print(f"   XAI off: {xai_info['reason']}")
+    else:
+        missing = [k for k, v in xai_info["built"].items() if not v and k in ("seizure", "seizure_type")]
+        print(f"   explained live: {', '.join(xai_info['explained'])}"
+              + (f" | reference data not built for {', '.join(missing)}: run `python xai/build_global.py` "
+                 f"({HOWTO}, step 5)" if missing else ""))
     app.state.manifest = manifest
     gateway = app.state.gateway = DashboardGateway(config, broadcast, manifest=manifest)
     await gateway.start()
@@ -63,20 +90,28 @@ async def lifespan(app):
     print(f"Robot link: {robot.selected} (can be changed on the page)")
 
     async def publish(message):
-        await app.state.gateway.observe(message)   # the gateway changes with the chosen driver
+        # The gateway changes with the chosen driver. It drops the messages of the monitoring history
+        # (history: True) itself: recorded data fed before 0:00 never becomes a detection.
+        await app.state.gateway.observe(message)
         await broadcast(message)
 
-    app.state.loop = CarLoop(scenarios, workers, publish, infos, robot=robot)
+    app.state.loop = CarLoop(scenarios, workers, publish, infos, xai=xai, xai_info=xai_info, robot=robot)
     app.state.controls = asyncio.Lock()
+    # each scenario's monitoring history, loaded from disk or computed once, in the background
+    # (a Play pressed meanwhile waits a few s)
+    prepare = asyncio.create_task(_prepare(app.state.loop))
     print("Ready.")
     try:
         yield
     finally:
+        prepare.cancel()
         await robot.stop()
         await app.state.loop.stop()
         await app.state.gateway.close()
         for w in workers.values():
             w.close()
+        if xai is not None:
+            xai.close()
 
 
 def cloud_of(config):
@@ -222,6 +257,13 @@ def index():
     return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-store"})
 
 
+async def _prepare(loop):
+    count = await loop.prepare_histories()
+    if count:
+        print("   monitoring history: " + ", ".join(f"{n} {where}" for where, n in sorted(count.items()))
+              + " (saved in data/cache/monitoring_history/)", flush=True)
+
+
 async def _sender(ws, q):
     while True:
         await ws.send_text(await q.get())
@@ -250,15 +292,16 @@ async def websocket(ws: WebSocket):
     try:
         while True:
             cmd = json.loads(await ws.receive_text())
+            start = cmd.get("start") if cmd.get("start") in STARTS else DEFAULT_START
             async with app.state.controls:
-                if cmd.get("cmd") == "play" and cmd.get("scenario") in loop.scenarios:
+                if cmd.get("cmd") == "play" and cmd.get("scenario") in loop.order:
                     if await app.state.gateway.prepare():
                         await loop.stop()
-                        loop.play([cmd["scenario"]])
+                        loop.play([cmd["scenario"]], start)
                 elif cmd.get("cmd") == "play_all":
                     if await app.state.gateway.prepare():
                         await loop.stop()
-                        loop.play(loop.order)
+                        loop.play(loop.order, start)
                 elif cmd.get("cmd") == "stop":
                     await loop.stop()
                 elif cmd.get("cmd") in ("robot_start", "robot_cancel", "robot_reset"):

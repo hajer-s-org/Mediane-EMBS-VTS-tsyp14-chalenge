@@ -1,7 +1,7 @@
 ---
 title: AI detection module and cabin unit
 document_id: MED-AI-001
-last_reviewed: 2026-12-06
+last_reviewed: 2026-12-09
 verified_against_commit: 741523d
 implementation_status: research prototype (four exported models, replay dashboard, signed gateway)
 deployment_status: team laptop only; removed from the VPS deployment by commit f368fc7 (2026-12-03)
@@ -72,7 +72,7 @@ flowchart LR
 | Scenario | ECG + PPG | Accelerometer | Face + voice | Labelled event |
 | --- | --- | --- | --- | --- |
 | Normal driving | PTT `s3_sit` (healthy volunteer) | Same volunteer | Healthy clips | None |
-| Cardiac: VT, VF, asystole, extreme bradycardia | CinC 2015 `v255l`, `f563l`, `a142s`, `b455l` | PTT `s14_sit` | Healthy clips | True ICU alarm at 2:00 |
+| Cardiac: VT, VF, asystole, extreme bradycardia | CinC 2015 `v255l`, `f563l`, `a446s`, `b455l` | PTT `s14_sit` | Healthy clips | Earliest possible onset, 10 s before the true ICU alarm (300 s of the record) |
 | Seizure: tonic-clonic, aura | PTT `s7_sit` | One Open Seizure Database event and its heart rate | Healthy clips | OSDB seizure times |
 | Stroke | PTT `s10_sit` | Same volunteer | Healthy, then post-stroke clips | First post-stroke clip |
 
@@ -80,6 +80,18 @@ flowchart LR
 clips are copied by hand into the ignored `data/` folder; NeuroFace is licensed and must never be
 published. When a scenario's data is missing, it runs on simulated signals (`pipeline/synthetic.py`)
 and the page shows a **SIMULATED** badge.
+
+Start choice and monitoring history: Play (0:00) is at the labelled event start by default, or 25 s
+before it. The minutes of real recording before 0:00 are fed to the models at full speed (the
+**monitoring history**) so every buffer is full at 0:00; it is saved in the ignored
+`data/cache/monitoring_history/`. Its alarms are reported as unverified and **never leave the
+dashboard**: they are not sent to the gateway or by `gateway.replay`, do not move the robot car, are
+not explained by the XAI layer and are not counted in the metrics (`tests/test_history_safety.py`).
+Detection times and the asystole and ventricular fibrillation exceptions: [module README](../../AI%20module/dashboard_ai_models/README.md#start-choice-monitoring-history-and-detection-times).
+
+Live data (`live_scenario()` in `pipeline/scenarios.py`, used once `GatewaySource.read()` exists) has
+no event start, no history and no Start choice; the page shows each model warming up until its first
+full input.
 
 Known limits, stated in the code and the former module README:
 
@@ -89,7 +101,8 @@ Known limits, stated in the code and the former module README:
   so they are **not verified**, and the page says so;
 - the healthy volunteers were sitting, not driving; their accelerometer is a fingertip sensor while
   OSDB comes from a wrist watch; ICU patients are not drivers;
-- the CinC asystole record stops at the alarm, so only one model window sees the event.
+- the CinC asystole records stop at the ICU alarm: 2 of the 3 held-out ones are missed, and the demo
+  record `a446s` is already in alarm before the earliest onset (ALARM BEFORE EVENT).
 
 ## Gateway (signed detections)
 
@@ -117,11 +130,15 @@ and `/device/ai/events`.
 
 ## Run
 
+Full setup on a new computer, including every file that is not in git (datasets, XAI reference
+files, `.gateway/` unit secrets, certificates): [How to run the dashboard](../../AI%20module/dashboard_ai_models/README.md#how-to-run-the-dashboard).
+
 ```bash
 cd "AI module/dashboard_ai_models"
 python -m venv .venv && .venv/Scripts/activate   # Linux, macOS: source .venv/bin/activate
 pip install -r requirements.lock                 # validated Python 3.12 Windows environment
 python get_data.py                               # PhysioNet recordings
+python xai/build_global.py                       # XAI reference files (needs the OSDB file)
 python run.py                                    # http://127.0.0.1:8000
 ```
 
@@ -140,5 +157,8 @@ Prometheus has no `ai` job: the AI service is not deployed on the VPS
 ## Tests
 
 `python -m unittest discover -s tests -v`: admin console, dashboard gateway and playback, gateway
-signing and outbox, observability, car provisioning, robot link, TLS, units. These tests do not run
+signing and outbox, observability, car provisioning, robot link, TLS, units, explanation layer
+(`test_xai`), detection timing (`test_timing`), and monitoring-history safety, live data and the
+page's `wss://` over HTTPS (`test_history_safety`), and the face panel (`test_face_panel`). `python check_scenarios.py` plays every scenario
+in both start choices and applies the quality gate. These tests do not run
 in CI. Model quality is covered by [model-validation.md](model-validation.md).

@@ -1,0 +1,473 @@
+{
+ "_about": "Raw feature name -> plain label, unit, family, wording for high and low values. Used by the 'Why this alert?' panel. Keys: model (cardiac, seizure, seizure_type, stroke). 'very_high' / 'very_low' are used in the text only for values in the top / bottom 10 % of the reference data; other values are given without an adjective.",
+ "seizure": {
+  "acc_std_m15": {
+   "label": "Movement intensity (15 s)",
+   "unit": "mg",
+   "family": "movement intensity",
+   "high": "strong movement",
+   "low": "little movement",
+   "context": "calm is below 8.6 mg",
+   "very_high": "very strong",
+   "very_low": "almost none"
+  },
+  "acc_std_d15": {
+   "label": "Change in movement intensity vs 15 s earlier",
+   "unit": "mg",
+   "family": "movement intensity",
+   "high": "movement rising fast",
+   "low": "movement settling",
+   "very_high": "rising fast",
+   "very_low": "falling fast"
+  },
+  "acc_kurt": {
+   "label": "Sharp peaks in the movement (kurtosis)",
+   "unit": "",
+   "family": "movement intensity",
+   "high": "very peaky movement",
+   "low": "smooth movement",
+   "very_high": "very peaky",
+   "very_low": "very smooth"
+  },
+  "p_3_8_m15": {
+   "label": "Share of movement energy at 3-8 Hz (15 s)",
+   "unit": "",
+   "family": "movement rhythm",
+   "high": "rhythmic 3-8 Hz shaking",
+   "low": "little 3-8 Hz shaking",
+   "very_high": "very high",
+   "very_low": "very low"
+  },
+  "p_8_12.5": {
+   "label": "Share of movement energy at 8-12.5 Hz",
+   "unit": "",
+   "family": "movement rhythm",
+   "high": "fast 8-12.5 Hz shaking",
+   "low": "little fast shaking",
+   "very_high": "very high",
+   "very_low": "very low"
+  },
+  "domfreq": {
+   "label": "Dominant movement frequency",
+   "unit": "Hz",
+   "family": "movement rhythm",
+   "high": "fast dominant rhythm",
+   "low": "slow dominant rhythm",
+   "very_high": "very fast",
+   "very_low": "very slow"
+  },
+  "hr_rel": {
+   "label": "Heart rate vs personal baseline",
+   "unit": "bpm",
+   "family": "heart rate",
+   "high": "heart rate above baseline",
+   "low": "heart rate below baseline",
+   "very_high": "a large rise",
+   "very_low": "a large drop"
+  },
+  "hr_d15": {
+   "label": "Heart-rate change over 15 s",
+   "unit": "bpm",
+   "family": "heart rate",
+   "high": "heart rate rising",
+   "low": "heart rate falling",
+   "very_high": "rising fast",
+   "very_low": "falling fast"
+  }
+ },
+ "seizure_type": {
+  "hr_mean": {
+   "label": "Heart rate, mean over the seizure",
+   "unit": "bpm",
+   "family": "heart rate",
+   "high": "higher heart rate",
+   "low": "lower heart rate"
+  },
+  "hr_std": {
+   "label": "Heart rate, variability between 5-s blocks",
+   "unit": "bpm",
+   "family": "heart rate",
+   "high": "higher heart rate",
+   "low": "lower heart rate"
+  },
+  "hr_min": {
+   "label": "Heart rate, minimum",
+   "unit": "bpm",
+   "family": "heart rate",
+   "high": "higher heart rate",
+   "low": "lower heart rate"
+  },
+  "hr_max": {
+   "label": "Heart rate, maximum",
+   "unit": "bpm",
+   "family": "heart rate",
+   "high": "higher heart rate",
+   "low": "lower heart rate"
+  },
+  "hr_median": {
+   "label": "Heart rate, median",
+   "unit": "bpm",
+   "family": "heart rate",
+   "high": "higher heart rate",
+   "low": "lower heart rate"
+  },
+  "hr_q10": {
+   "label": "Heart rate, 10th percentile",
+   "unit": "bpm",
+   "family": "heart rate",
+   "high": "higher heart rate",
+   "low": "lower heart rate"
+  },
+  "hr_q90": {
+   "label": "Heart rate, 90th percentile",
+   "unit": "bpm",
+   "family": "heart rate",
+   "high": "higher heart rate",
+   "low": "lower heart rate"
+  },
+  "acc_ecart_type_mean": {
+   "label": "Movement variability (SD of acceleration), mean over the seizure",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more variable movement",
+   "low": "steadier movement",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_ecart_type_std": {
+   "label": "Movement variability (SD of acceleration), variability between 5-s blocks",
+   "unit": "",
+   "family": "movement power",
+   "high": "more variable movement",
+   "low": "steadier movement",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_ecart_type_min": {
+   "label": "Movement variability (SD of acceleration), minimum",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more variable movement",
+   "low": "steadier movement",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_ecart_type_max": {
+   "label": "Movement variability (SD of acceleration), maximum",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more variable movement",
+   "low": "steadier movement",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_ecart_type_median": {
+   "label": "Movement variability (SD of acceleration), median",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more variable movement",
+   "low": "steadier movement",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_ecart_type_q10": {
+   "label": "Movement variability (SD of acceleration), 10th percentile",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more variable movement",
+   "low": "steadier movement",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_ecart_type_q90": {
+   "label": "Movement variability (SD of acceleration), 90th percentile",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more variable movement",
+   "low": "steadier movement",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_amplitude_mean": {
+   "label": "Movement amplitude (max - min), mean over the seizure",
+   "unit": "log",
+   "family": "movement power",
+   "high": "larger movements",
+   "low": "smaller movements",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_amplitude_std": {
+   "label": "Movement amplitude (max - min), variability between 5-s blocks",
+   "unit": "",
+   "family": "movement power",
+   "high": "larger movements",
+   "low": "smaller movements",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_amplitude_min": {
+   "label": "Movement amplitude (max - min), minimum",
+   "unit": "log",
+   "family": "movement power",
+   "high": "larger movements",
+   "low": "smaller movements",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_amplitude_max": {
+   "label": "Movement amplitude (max - min), maximum",
+   "unit": "log",
+   "family": "movement power",
+   "high": "larger movements",
+   "low": "smaller movements",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_amplitude_median": {
+   "label": "Movement amplitude (max - min), median",
+   "unit": "log",
+   "family": "movement power",
+   "high": "larger movements",
+   "low": "smaller movements",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_amplitude_q10": {
+   "label": "Movement amplitude (max - min), 10th percentile",
+   "unit": "log",
+   "family": "movement power",
+   "high": "larger movements",
+   "low": "smaller movements",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_amplitude_q90": {
+   "label": "Movement amplitude (max - min), 90th percentile",
+   "unit": "log",
+   "family": "movement power",
+   "high": "larger movements",
+   "low": "smaller movements",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_puissance_mouvement_mean": {
+   "label": "Movement power, mean over the seizure",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more movement power",
+   "low": "less movement power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_puissance_mouvement_std": {
+   "label": "Movement power, variability between 5-s blocks",
+   "unit": "",
+   "family": "movement power",
+   "high": "more movement power",
+   "low": "less movement power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_puissance_mouvement_min": {
+   "label": "Movement power, minimum",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more movement power",
+   "low": "less movement power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_puissance_mouvement_max": {
+   "label": "Movement power, maximum",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more movement power",
+   "low": "less movement power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_puissance_mouvement_median": {
+   "label": "Movement power, median",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more movement power",
+   "low": "less movement power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_puissance_mouvement_q10": {
+   "label": "Movement power, 10th percentile",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more movement power",
+   "low": "less movement power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_puissance_mouvement_q90": {
+   "label": "Movement power, 90th percentile",
+   "unit": "log",
+   "family": "movement power",
+   "high": "more movement power",
+   "low": "less movement power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_puissance_3_8Hz_mean": {
+   "label": "3-8 Hz movement power, mean over the seizure",
+   "unit": "log",
+   "family": "3-8 Hz power",
+   "high": "more 3-8 Hz power",
+   "low": "less 3-8 Hz power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook",
+   "known_issue": "rebuilt value about 28x larger than in training (+3.3 log units): see xai/KNOWN_ISSUES.md"
+  },
+  "acc_puissance_3_8Hz_std": {
+   "label": "3-8 Hz movement power, variability between 5-s blocks",
+   "unit": "",
+   "family": "3-8 Hz power",
+   "high": "more 3-8 Hz power",
+   "low": "less 3-8 Hz power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook"
+  },
+  "acc_puissance_3_8Hz_min": {
+   "label": "3-8 Hz movement power, minimum",
+   "unit": "log",
+   "family": "3-8 Hz power",
+   "high": "more 3-8 Hz power",
+   "low": "less 3-8 Hz power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook",
+   "known_issue": "rebuilt value about 28x larger than in training (+3.3 log units): see xai/KNOWN_ISSUES.md"
+  },
+  "acc_puissance_3_8Hz_max": {
+   "label": "3-8 Hz movement power, maximum",
+   "unit": "log",
+   "family": "3-8 Hz power",
+   "high": "more 3-8 Hz power",
+   "low": "less 3-8 Hz power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook",
+   "known_issue": "rebuilt value about 28x larger than in training (+3.3 log units): see xai/KNOWN_ISSUES.md"
+  },
+  "acc_puissance_3_8Hz_median": {
+   "label": "3-8 Hz movement power, median",
+   "unit": "log",
+   "family": "3-8 Hz power",
+   "high": "more 3-8 Hz power",
+   "low": "less 3-8 Hz power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook",
+   "known_issue": "rebuilt value about 28x larger than in training (+3.3 log units): see xai/KNOWN_ISSUES.md"
+  },
+  "acc_puissance_3_8Hz_q10": {
+   "label": "3-8 Hz movement power, 10th percentile",
+   "unit": "log",
+   "family": "3-8 Hz power",
+   "high": "more 3-8 Hz power",
+   "low": "less 3-8 Hz power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook",
+   "known_issue": "rebuilt value about 28x larger than in training (+3.3 log units): see xai/KNOWN_ISSUES.md"
+  },
+  "acc_puissance_3_8Hz_q90": {
+   "label": "3-8 Hz movement power, 90th percentile",
+   "unit": "log",
+   "family": "3-8 Hz power",
+   "high": "more 3-8 Hz power",
+   "low": "less 3-8 Hz power",
+   "note": "log(1 + x) of the 5-s block value, as in the training notebook",
+   "known_issue": "rebuilt value about 28x larger than in training (+3.3 log units): see xai/KNOWN_ISSUES.md"
+  },
+  "acc_energie_3_8Hz_pct_mean": {
+   "label": "Share of movement energy at 3-8 Hz, mean over the seizure",
+   "unit": "%",
+   "family": "3-8 Hz power",
+   "high": "larger 3-8 Hz share",
+   "low": "smaller 3-8 Hz share"
+  },
+  "acc_energie_3_8Hz_pct_std": {
+   "label": "Share of movement energy at 3-8 Hz, variability between 5-s blocks",
+   "unit": "%",
+   "family": "3-8 Hz power",
+   "high": "larger 3-8 Hz share",
+   "low": "smaller 3-8 Hz share"
+  },
+  "acc_energie_3_8Hz_pct_min": {
+   "label": "Share of movement energy at 3-8 Hz, minimum",
+   "unit": "%",
+   "family": "3-8 Hz power",
+   "high": "larger 3-8 Hz share",
+   "low": "smaller 3-8 Hz share"
+  },
+  "acc_energie_3_8Hz_pct_max": {
+   "label": "Share of movement energy at 3-8 Hz, maximum",
+   "unit": "%",
+   "family": "3-8 Hz power",
+   "high": "larger 3-8 Hz share",
+   "low": "smaller 3-8 Hz share"
+  },
+  "acc_energie_3_8Hz_pct_median": {
+   "label": "Share of movement energy at 3-8 Hz, median",
+   "unit": "%",
+   "family": "3-8 Hz power",
+   "high": "larger 3-8 Hz share",
+   "low": "smaller 3-8 Hz share"
+  },
+  "acc_energie_3_8Hz_pct_q10": {
+   "label": "Share of movement energy at 3-8 Hz, 10th percentile",
+   "unit": "%",
+   "family": "3-8 Hz power",
+   "high": "larger 3-8 Hz share",
+   "low": "smaller 3-8 Hz share"
+  },
+  "acc_energie_3_8Hz_pct_q90": {
+   "label": "Share of movement energy at 3-8 Hz, 90th percentile",
+   "unit": "%",
+   "family": "3-8 Hz power",
+   "high": "larger 3-8 Hz share",
+   "low": "smaller 3-8 Hz share"
+  },
+  "acc_freq_dominante_mean": {
+   "label": "Dominant movement frequency, mean over the seizure",
+   "unit": "Hz",
+   "family": "movement frequency",
+   "high": "faster dominant rhythm",
+   "low": "slower dominant rhythm"
+  },
+  "acc_freq_dominante_std": {
+   "label": "Dominant movement frequency, variability between 5-s blocks",
+   "unit": "Hz",
+   "family": "movement frequency",
+   "high": "faster dominant rhythm",
+   "low": "slower dominant rhythm"
+  },
+  "acc_freq_dominante_min": {
+   "label": "Dominant movement frequency, minimum",
+   "unit": "Hz",
+   "family": "movement frequency",
+   "high": "faster dominant rhythm",
+   "low": "slower dominant rhythm"
+  },
+  "acc_freq_dominante_max": {
+   "label": "Dominant movement frequency, maximum",
+   "unit": "Hz",
+   "family": "movement frequency",
+   "high": "faster dominant rhythm",
+   "low": "slower dominant rhythm"
+  },
+  "acc_freq_dominante_median": {
+   "label": "Dominant movement frequency, median",
+   "unit": "Hz",
+   "family": "movement frequency",
+   "high": "faster dominant rhythm",
+   "low": "slower dominant rhythm"
+  },
+  "acc_freq_dominante_q10": {
+   "label": "Dominant movement frequency, 10th percentile",
+   "unit": "Hz",
+   "family": "movement frequency",
+   "high": "faster dominant rhythm",
+   "low": "slower dominant rhythm"
+  },
+  "acc_freq_dominante_q90": {
+   "label": "Dominant movement frequency, 90th percentile",
+   "unit": "Hz",
+   "family": "movement frequency",
+   "high": "faster dominant rhythm",
+   "low": "slower dominant rhythm"
+  },
+  "duree_crise_s": {
+   "label": "Seizure duration so far",
+   "unit": "s",
+   "family": "duration",
+   "high": "longer seizure",
+   "low": "shorter seizure"
+  },
+  "hr_hausse": {
+   "label": "Heart-rate rise during the seizure",
+   "unit": "bpm",
+   "family": "heart rate",
+   "high": "larger heart-rate rise",
+   "low": "smaller heart-rate rise"
+  }
+ },
+ "cardiac": {},
+ "stroke": {}
+}

@@ -47,6 +47,18 @@ def _step(*args):
     return _detector.step(*args)
 
 
+def _snapshot():
+    """The detector's memory (alarm counters, seizure history), saved after a monitoring history."""
+    return _detector.get_state()
+
+
+def _restore(state):
+    """New detector with the memory saved by _snapshot (a Play that starts after a monitoring history)."""
+    _reset()
+    _detector.set_state(state)
+    return True
+
+
 def _warm_up():
     """Loads the models, then makes the first MFCC call, which compiles code
     (several seconds): done at start-up, not during the demo."""
@@ -76,15 +88,18 @@ class ModelWorker:
             self.broken = True
             raise
 
-    async def step(self, *args):
+    async def step(self, *args, record=True):
+        """record=False: a step of the monitoring history (recorded data fed at full speed before 0:00):
+        not counted in the Prometheus predictions / detections, never logged as an alarm episode."""
         try:
             result = await self._call(_step, *args)
         except Exception as error:
             observability.record_error(self.kind, error)
             raise
-        # Compute time reported by the worker, without the time spent queued.
-        seconds = sum(v for v in result.get("ms", {}).values() if v is not None) / 1000
-        observability.record_step(self.kind, result, seconds)
+        if record:
+            # Compute time reported by the worker, without the time spent queued.
+            seconds = sum(v for v in result.get("ms", {}).values() if v is not None) / 1000
+            observability.record_step(self.kind, result, seconds)
         return result
 
     async def reset(self):
@@ -96,6 +111,12 @@ class ModelWorker:
             raise
         observability.record_load(self.kind, load_s)
         return load_s
+
+    async def snapshot(self):
+        return await self._call(_snapshot)
+
+    async def restore(self, state):
+        return await self._call(_restore, state)
 
     async def warm_up(self):
         try:

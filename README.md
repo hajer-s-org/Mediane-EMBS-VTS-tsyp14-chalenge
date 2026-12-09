@@ -69,12 +69,23 @@ for `JWT_ACCESS_SECRET`, `TOKEN_HASH_SECRET` and `MFA_ENCRYPTION_KEY`, and keep 
 stable. Details: [backend configuration](docs/03-backend/configuration.md),
 [cabin unit](docs/08-ai/README.md#run).
 
+## How to run the dashboard
+
+The cabin unit (the live detection dashboard: the four AI models, the "Why this alert?" panel, the
+signed gateway to the backend, driver selection and the robot-car link) is in
+`AI module/dashboard_ai_models/`. Its README takes a new computer from nothing to a running
+dashboard, including every file that is not in git (datasets, Python environment, XAI reference
+files, saved monitoring histories, gateway unit secrets and certificates):
+[AI module/dashboard_ai_models/README.md, "How to run the dashboard"](AI%20module/dashboard_ai_models/README.md#how-to-run-the-dashboard).
+Design, gateway rules and observability: [cabin unit](docs/08-ai/README.md).
+
 ## Tests
 
 ```bash
 cd backend && npm test && npm run test:e2e           # e2e needs TEST_DATABASE_URL
 cd frontend && pnpm lint && pnpm typecheck && pnpm build
 cd driver_health_app && flutter test
+cd "AI module/dashboard_ai_models" && python -m unittest discover -s tests -v   # cabin unit
 ```
 
 See the [test inventory](docs/16-testing-and-validation/README.md).

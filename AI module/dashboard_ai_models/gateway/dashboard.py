@@ -114,6 +114,10 @@ class DashboardGateway:
     async def observe(self, message):
         if not self.enabled or not self.outbox or not self.association:
             return
+        if message.get('history') is True:
+            # Monitoring history: recorded data replayed at full speed before 0:00. Never sent anywhere.
+            # (The 'scenario' message also has a 'history' field: its length in seconds, not this flag.)
+            return
         kind = message['type']
         if kind not in ('scenario', 'end', 'idle', 'error', 'model'):
             return

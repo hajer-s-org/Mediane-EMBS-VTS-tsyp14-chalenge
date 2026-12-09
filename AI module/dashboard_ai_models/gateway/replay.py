@@ -36,7 +36,7 @@ def utc(value):
 async def play(args):
     # Verify before importing a module that can unpickle model artifacts.
     manifest = verified_manifest()
-    from pipeline.scenarios import build_scenarios
+    from pipeline.scenarios import DEFAULT_START, build_scenarios
     from server.car_loop import CarLoop
     from server.model_workers import start_workers
 
@@ -52,7 +52,8 @@ async def play(args):
     started = datetime.now(timezone.utc)
     heartbeat_at = 0.0
     completed_at = {}
-    scenarios = build_scenarios()
+    # each scenario exists once per Start choice: the replay plays the default one ("At the event")
+    scenarios = [s for s in build_scenarios() if getattr(s, "start", DEFAULT_START) == DEFAULT_START]
     selected = scenarios if args.scenario == "all" else [s for s in scenarios if s.name == args.scenario]
     if not selected:
         outbox.close()
@@ -64,6 +65,8 @@ async def play(args):
         nonlocal model_messages
         if delivery.done() and not delivery.cancelled():
             delivery.result()  # Do not continue after authentication/association failure.
+        if message.get("history") is True:
+            return  # monitoring history (recorded data at full speed before 0:00): never sent to the API
         if message["type"] == "scenario":
             print("Replaying:", message["name"], "(replay events never open actionable incidents)")
         if message["type"] == "error":
