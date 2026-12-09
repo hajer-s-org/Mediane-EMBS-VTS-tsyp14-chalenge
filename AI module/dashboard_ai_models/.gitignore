@@ -18,3 +18,5 @@ models/face_landmarker.task
 # XAI artifacts are derived from OSDB / NeuroFace / CinC (shared on request under their own terms):
 # rebuilt locally by `python xai/build_global.py`, never committed
 xai/artifacts/
+
+.gateway/

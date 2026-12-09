@@ -113,11 +113,12 @@ AI module/dashboard_ai_models/
 ├── data/                                    ★ this whole folder
 │   ├── osdb_3min_allSeizures.json.gz        ★ 4b (team Drive)
 │   ├── cache/
-│   │   └── osdb_selected_events.json        ★ made automatically at the first start
+│   │   ├── osdb_selected_events.json        ★ made automatically at the first start
+│   │   └── monitoring_history/              ★ made automatically after the first start (saved histories)
 │   ├── physionet/                           ★ 4a (python get_data.py)
 │   │   ├── cinc2015/
 │   │   │   ├── ALARMS
-│   │   │   ├── a142s.hea   a142s.mat
+│   │   │   ├── a446s.hea   a446s.mat
 │   │   │   ├── b455l.hea   b455l.mat
 │   │   │   ├── f563l.hea   f563l.mat
 │   │   │   └── v255l.hea   v255l.mat
@@ -147,6 +148,7 @@ AI module/dashboard_ai_models/
 | `data/osdb_3min_allSeizures.json.gz` (34 MB) | Team Drive, shared AI folder: `AI/datasets/seizure dataset (release from github)/osdb_3min_allSeizures.json.gz` (the path used in `seizure_detection_model_GHAYA.ipynb`, cell 0) | No | Real movement in the 2 **seizure** scenarios, and the seizure XAI files of step 5 |
 | `data/stroke_clips/` (12 files above, about 100 MB) | Made by `python make_clips.py` from the NeuroFace dataset (team Drive: `AI/datasets/NeuroFace Stroke dataset`), see 4c | No | The **stroke** scenario (real faces + voices) and the face camera drawing in every scenario |
 | `data/cache/osdb_selected_events.json` | Made automatically at the first start | No | Faster start-up |
+| `data/cache/monitoring_history/` | Made automatically after the first start (about 40 s), then reused | No | Every scenario ready right after a restart (see [Start choice, monitoring history and detection times](#start-choice-monitoring-history-and-detection-times)) |
 | `models/face_landmarker.task` (4 MB) | Downloaded automatically by `make_clips.py` (MediaPipe face model) | No | Only `make_clips.py` uses it |
 | `xai/artifacts/` | Built by `python xai/build_global.py` (step 5) | No | The full "Why this alert?" evidence (see step 5) |
 
@@ -236,21 +238,29 @@ python run.py
 ```
 The terminal shows what is loaded (10 to 30 s; the first start is the slowest), then `Ready.`, and the browser opens
 **http://127.0.0.1:8000** (if it does not, open that address yourself). After `Ready.`, the server
-also prepares each scenario's **monitoring history** in the background (about 40 s, once; see
-[Lead-in, monitoring history and detection times](#lead-in-monitoring-history-and-detection-times)).
-A Play pressed during that time waits a few seconds ("Preparing the monitoring history ...").
+loads each scenario's **monitoring history** from `data/cache/monitoring_history/` in the background
+(under a second). The very first time, or after the data, the models or the scenario code changed, it
+computes them again instead (about 40 s) and saves them; the terminal then says
+`monitoring history: ... computed`. A Play pressed during that time waits a few seconds ("Preparing
+the monitoring history ..."). See [Start choice, monitoring history and detection
+times](#start-choice-monitoring-history-and-detection-times).
 On the page:
 
 1. Pick a scenario in the drop-down at the top (for example `Seizure: tonic-clonic`) and press
    **▶ Play**. **Play all scenarios** plays them one after the other; **■ Stop** stops.
-   Every event scenario starts **25 s before its event**: the alarm comes 35 to 40 s after Play.
+   **Start** (next to the scenario) chooses where 0:00 is: **At the event** (default: Play = the
+   annotated event start, the alarm comes about 10-15 s after Play) or **25 s before the event**
+   (you see 25 s of normal signal first). In both, the charts already show the last 30 s of the
+   monitoring history **in grey**, left of 0:00.
 2. You see the live sensors (left), the features (middle), each model against its threshold and
    the **Probability over the drive** chart (right), and the **FINAL DECISION** banner on top.
    On the chart, the dashed white line **event starts** is the event start written in the dataset
    (simulation only), and a coloured line marks the **confirmed alarm**. Under the decision, while
    a model is over its threshold, a line shows the alarm rule's progress (for example
    `Seizure: block 1 of 2 above 0.70`). Then: `Detected 10.0 s after the event started · confirmed
-   in 5.0 s after the first block over the threshold (target 10 s: met)`.
+   in 5.0 s after the first block over the threshold (target 10 s: met)`. Ventricular fibrillation
+   says instead `Alarm 20 s before the ICU monitor's alarm` (see below). Under it, `Monitoring
+   history: 3 earlier alarms, unverified` counts the alarms raised before 0:00.
 3. When the decision goes from Normal to an emergency, the **"Why this alert?"** panel (next to
    the FINAL DECISION banner, left of the event log) lights up for a few seconds. It shows the
    model, the time, a data note, an agreement badge ("pending" first, then for example
@@ -266,15 +276,17 @@ and why (their explainers come next). To stop the server, press **Ctrl+C** in th
 ### 7. Optional tools
 
 **Check every scenario without the browser.** Plays the scenarios at full speed through the same
-code as the dashboard (monitoring history included) and prints, for each scenario: the event start,
-the first window over the threshold, the confirmed alarm, event start -> alarm, the confirmation
-time, the slide's target, PASS / FAIL, and the false alarms (also those of the monitoring history);
-then the "Why this alert?" summary of each alert and the timings. The thresholds come from the
-model files; they are never tuned here.
+code as the dashboard (monitoring history included), in both start choices, and prints, for each
+scenario: the event start, the first window over the threshold, the confirmed alarm, **Play -> alarm**,
+**event start -> alarm**, the confirmation time, the slide's target, PASS / FAIL, the **unverified
+alarms** of the monitoring history and any other alarm; then the "Why this alert?" summary of each
+alert and the timings. The thresholds come from the model files; they are never tuned here.
 ```bash
-python check_scenarios.py                                            # every scenario (about a minute)
+python check_scenarios.py                                            # every scenario, both start choices (about 2 min)
+python check_scenarios.py --start event                              # one start choice only (event or before)
 python check_scenarios.py --only "Seizure: aura"                     # only some scenarios (exact names, in quotes)
 python check_scenarios.py --realtime --only "Seizure: tonic-clonic"  # at the real rate: shows if the loop runs late
+python check_scenarios.py --fresh                                    # compute the monitoring histories again (not the saved ones)
 ```
 Scenario names: `Normal driving`, `Cardiac: ventricular tachycardia`, `Cardiac: ventricular
 fibrillation`, `Cardiac: asystole`, `Cardiac: extreme bradycardia`, `Seizure: tonic-clonic`,
@@ -295,8 +307,9 @@ It works the same way for `check_scenarios.py`. Detection does not change.
 
 **Cardiac detection time on every held-out real emergency** (not only the 4 demo records):
 ```bash
-python check_cardiac_heldout.py            # downloads the test records once (about 120 MB, into data/heldout/), about 3 min
-python check_cardiac_heldout.py --phases   # + the 10 positions of the 10-s grid (about 20 min)
+python check_cardiac_heldout.py                  # downloads the test records once (about 120 MB, into data/heldout/), then the 10 grid positions (about 20 min)
+python check_cardiac_heldout.py --aligned-only   # only the grid aligned with the alarm (about 3 min)
+python check_cardiac_heldout.py --from-csv       # print the last results again (no computing)
 ```
 
 **Model time alone** (only the call to the saved model, one CPU thread), to compare with the slide:
@@ -335,12 +348,15 @@ The last line must say `OK`. Without step 5, one test is skipped.
 Inside one sensor, a scenario never joins two people's recordings. The models compare
 "now" with the last minute, so a join would itself look like an event.
 
-| Scenario | ECG + PPG (wheel) | Accelerometer (seat) | Face + voice | Event start (at 0:25 on screen) | Monitoring history | On screen |
+Times "event / before" = the two start choices (**At the event** / **25 s before the event**).
+
+| Scenario | ECG + PPG (wheel) | Accelerometer (seat) | Face + voice | Event start (simulation only) | Monitoring history (event / before) | On screen (event / before) |
 |---|---|---|---|---|---|---|
-| Normal driving | PTT `s3_sit` (healthy volunteer) | same volunteer | healthy clips | none | none | 4:00 |
-| Cardiac: VT / VF / asystole / extreme bradycardia | CinC 2015 `v255l` / `f563l` / `a142s` / `b455l`, the whole record | PTT `s14_sit` | healthy clips | 290 s of the record: the earliest onset allowed by CinC (the ICU alarm is at 300 s = 0:35) | 0-265 s of the record | 1:05 (asystole 0:35: the record ends at the alarm) |
-| Seizure: tonic-clonic / aura | PTT `s7_sit` | one OSDB event + its heart rate | healthy clips | first 5-s block inside OSDB `seizureTimes` | the OSDB event before it (120 s / 40 s) | 1:10 / 1:40 |
-| Stroke | PTT `s10_sit` | same volunteer | healthy clips, then post-stroke clips | first post-stroke clip | 41 s of healthy clips and signals | 1:49 |
+| Normal driving | PTT `s3_sit` (healthy volunteer) | same volunteer | healthy clips | none | none | 4:00 (both) |
+| Cardiac: VT / asystole / extreme bradycardia | CinC 2015 `v255l` / `a446s` / `b455l`, the whole record | PTT `s14_sit` | healthy clips | 290 s of the record, the earliest onset allowed by CinC (0:00 / 0:25 on screen; the ICU alarm is 10 s later) | 0-290 s / 0-265 s of the record | 0:40 / 1:05 (asystole 0:10 / 0:35: the record ends at the ICU alarm) |
+| Cardiac: VF (exception) | CinC 2015 `f563l` | PTT `s14_sit` | healthy clips | 290 s (0:20 on screen); ICU alarm at 0:30 | 0-270 s in both | 1:00 in both |
+| Seizure: tonic-clonic / aura | PTT `s7_sit` | one OSDB event + its heart rate | healthy clips | first 5-s block inside OSDB `seizureTimes` | the OSDB event before it: 145 / 120 s and 65 / 40 s | 0:45 / 1:10 and 1:15 / 1:40 |
+| Stroke | PTT `s10_sit` | same volunteer | healthy clips, then post-stroke clips | first post-stroke clip | 66 / 41 s of healthy clips and signals | 1:24 / 1:49 |
 
 * The CinC records come from the held-out test split of the cardiac notebook (never used
   for training). So do the PTT volunteers (s3, s7, s10, s14). Most CinC records have no
@@ -352,25 +368,63 @@ Inside one sensor, a scenario never joins two people's recordings. The models co
   They are divided by 9.81, x1000 -> milli-g, resampled to 25 Hz, then converted to the
   magnitude, like OSDB.
 
-## Lead-in, monitoring history and detection times
+## Start choice, monitoring history and detection times
 
-**Why the alarm used to take 1-2 minutes after Play.** Almost all of it was replay before the
-event: the replay started at the beginning of each recording (cardiac at 180 s of the record,
-seizure and stroke at 0 s), so the event came 65 to 145 s after Play. The models themselves were
-not slow. All times below are **signal seconds** (the replay runs at real speed, 1x).
+All times are **signal seconds**: the replay runs at real speed (1x), and 0:00 on screen is the moment
+you press Play.
 
-**Lead-in (on screen).** Every event scenario now starts **25 s before the annotated event start**
-(`LEAD_IN` in `pipeline/scenarios.py`). Normal driving keeps its 4 minutes: it is the false-alarm test.
+**Why the alarm used to take 1-2 minutes after Play.** Almost all of it was replay before the event:
+the replay started at the beginning of each recording, so the event came 65 to 145 s after Play. The
+models themselves were not slow.
 
-**Monitoring history (not on screen).** Everything the recordings hold before that is fed to the
-models at load, at full speed, through the same code (`_history` in `server/car_loop.py`), like a
-car that has been watching the driver for a while: the 60-s ECG + PPG buffer, the 15-s seizure
-features and the heart-rate baseline are full at 0:00. The 10-s cardiac grid and the 5-s seizure
-blocks stay where they are in the recording, so the model outputs are exactly those of the old
-replay. The history is never counted in a detection time. If it raises an alarm, the log and the
-chart say so, and it is reported as a **false alarm** (it is not explained by the XAI panel).
-It is computed once per scenario, in the background after start-up (about 40 s); each Play
-then replays its answers and restores the models' memory (tested identical to a fresh run).
+**Start choice** (the **Start** drop-down, `STARTS` in `pipeline/scenarios.py`):
+* **At the event** (default): 0:00 is the annotated event start. The alarm comes about 10 s after Play
+  for tonic-clonic, VT and extreme bradycardia, about 14 s for stroke (the model needs the whole first
+  post-stroke clip) and 15 s for aura. 10 s is the floor set by the alarm rules: 2 seizure blocks of 5 s,
+  or the cardiac window that ends 10 s after the event start. The rules, thresholds and models are not changed.
+* **25 s before the event**: 0:00 is 25 s before the annotated event start, so you see normal signal
+  first. Same detection times from the event start, 25 s later after Play.
+* Normal driving has no event: the same 4 minutes in both choices, without monitoring history. It is the
+  false-alarm test.
+
+**Ventricular fibrillation is an exception.** On `f563l` the cardiac model is already in alarm at 280 s
+of the record, 10 s before the earliest possible onset (290 s) that CinC allows. Measured from the event
+start, that would be a negative "detection time", which means nothing. So, in **both** start choices,
+the scenario starts 30 s before the ICU monitor's alarm (270 s of the record), and its result is given
+relative to that ICU alarm, not as a detection time: **"Alarm 20 s before the ICU monitor's alarm"**
+(10 s after Play). It shows that the model reacted to the ECG before the ICU monitor did; it is not
+a test of the 10-20 s target.
+
+**Asystole (`a446s`).** The 3 held-out asystole records all end at the ICU alarm (300 s). On 2 of them
+(`a142s`, `a604s`) the model misses the event: only the window ending at 300 s sees it, so the
+"2 windows in a row" rule never gets its second window, and that one window stays under 0.5. On `a446s`
+the last window is over 0.5, which is enough on its own. **But** on `a446s` the rule is already in
+alarm from 250 s of the record (P 0.89 at 280 s, before the earliest onset), so the alarm is already on
+at 0:00: the result is **ALARM BEFORE EVENT**, not a detection time. `a446s` also had earlier alarms in
+its monitoring history (70 s, 110-140 s, 210 s of the record), unverified like the others.
+
+**Monitoring history (fed before 0:00).** Everything the recordings hold before 0:00 is fed to the
+models at load, at full speed, through the same code (`_history` in `server/car_loop.py`), like a car
+that has been watching the driver for a while: the 60-s ECG + PPG buffer, the 15-s seizure features and
+the heart-rate baseline are full at 0:00. The 10-s cardiac grid and the 5-s seizure blocks stay where
+they are in the recording, so the model outputs are exactly those of a replay from the start. On Play,
+the **last 30 s of the history are drawn in grey** left of 0:00 (signals, probabilities, decision
+band). The history is never counted in a detection time.
+
+**Unverified alarms.** An alarm raised during the monitoring history is called an **unverified alarm**,
+not a false alarm: the minutes before an ICU alarm are not annotated, and ICU patients often have
+arrhythmias before the alarm, so nobody can say whether it was right. The page shows the count under
+the decision, for example `Monitoring history: 3 earlier alarms, unverified`; the log lists them, and
+they are not explained by the XAI panel. **Normal driving** (a healthy volunteer) stays the false-alarm test.
+
+**Saved history.** Each scenario's history (the model answers and the models' memory at 0:00) is saved
+in `data/cache/monitoring_history/` (`server/history_store.py`; gitignored, like all of `data/`), so
+every scenario is ready right after a restart. It is computed again automatically (about 40 s, in the
+background) when any of these change: the data files (size or date), the model files or the
+scikit-learn / lightgbm / numpy versions, the code that makes the history (`pipeline/*.py`,
+`server/car_loop.py`, `server/model_workers.py`, `server/history_store.py`), or a scenario's
+definition. A replayed history gives the same answers as a fresh one (tested). To force a rebuild,
+delete that folder.
 
 **Where the event start comes from (simulation only).**
 * Cardiac (CinC 2015): the ICU monitor alarm is at 300 s of every record, and "the onset of the event
@@ -384,41 +438,66 @@ then replays its answers and restores the models' memory (tested identical to a 
 
 ### Timing table (`python check_scenarios.py`)
 
-| Scenario | Before: Play -> alarm | Event start (screen) | 1st window over threshold | Confirmed alarm | Event start -> alarm | Confirmation (rule's wait) | Target (slide 23) | Result |
-|---|---|---|---|---|---|---|---|---|
-| Normal driving | no alarm | - | - | - | - | - | no alarm | PASS (no false alarm in 4:00) |
-| Cardiac: VT (`v255l`) | 120 s | 25 s | 35 s (P 0.96) | 35 s | **10 s** (0 s after the ICU alarm) | 0 s (one window >= 0.5) | 10-20 s | PASS; 3 alarms in the history (-2:35, -1:45, -0:45), counted as false alarms |
-| Cardiac: VF (`f563l`) | 100 s | 25 s | 35 s | already on at 15 s | - | - | 10-20 s | ALARM BEFORE EVENT (on 10 s before the earliest onset, 20 s before the ICU alarm) |
-| Cardiac: asystole (`a142s`) | missed | 25 s | 35 s (P 0.24) | - | - | - | 10-20 s | MISSED (the record ends at the ICU alarm: one window only, P 0.24 < 0.5) |
-| Cardiac: extreme bradycardia (`b455l`) | 120 s | 25 s | 35 s (P 0.79) | 35 s | **10 s** (0 s after the ICU alarm) | 0 s | 10-20 s | PASS |
-| Seizure: tonic-clonic | 155 s | 25 s | 30 s | 35 s | **10 s** | 5 s (2 blocks) | 10 s | PASS |
-| Seizure: aura | 80 s | 25 s | 35 s | 40 s | **15 s** | 5 s (2 blocks) | 10 s | FAIL: the first aura block scores 0.69 (< 0.70), so the 2 blocks end 5 s later |
-| Stroke | 80 s | 25.1 s | 39.4 s | 39.4 s | **14.3 s** (one clip: the model needs the whole clip) | 0 s (one clip) | 30 s | PASS |
+| Scenario | Before (old replay): Play -> alarm | Play -> alarm: at the event / 25 s before | Event start -> alarm | Confirmation (rule's wait) | Target (slide 23) | Result | Unverified alarms in the history (at the event / 25 s before) |
+|---|---|---|---|---|---|---|---|
+| Normal driving | no alarm | no alarm in 4:00 | - | - | no alarm | PASS (no false alarm) | none (no history) |
+| Cardiac: VT (`v255l`) | 120 s | **10 s** / 35 s | **10 s** (0 s after the ICU alarm) | 0 s (one window >= 0.5) | 10-20 s | PASS | 3 (-3:00, -2:10, -1:10) / 3 (-2:35, -1:45, -0:45) |
+| Cardiac: VF (`f563l`) | 100 s | **10 s** / 10 s (same start: 30 s before the ICU alarm) | not a detection time | 0 s | not compared | **Alarm 20 s before the ICU monitor's alarm** | none |
+| Cardiac: asystole (`a446s`) | - (was `a142s`: missed) | already on at 0:00 (since -0:40 / -0:15) | - | - | 10-20 s | ALARM BEFORE EVENT (on since 250 s of the record) | 3 (-3:40, -3:00, -1:20) / 3 (-3:15, -2:35, -0:55) |
+| Cardiac: extreme bradycardia (`b455l`) | 120 s | **10 s** / 35 s | **10 s** (0 s after the ICU alarm) | 0 s | 10-20 s | PASS | none |
+| Seizure: tonic-clonic | 155 s | **10 s** / 35 s | **10 s** | 5 s (2 blocks) | 10 s | PASS | none |
+| Seizure: aura | 80 s | **15 s** / 40 s | **15 s** | 5 s (2 blocks) | 10 s | FAIL: the first aura block scores 0.69 (< 0.70), so the 2 blocks end 5 s later | none |
+| Stroke | 80 s | **14.4 s** / 39.4 s | **14.3 s** (one clip: the model needs the whole clip) | 0 s (one clip) | 30 s | PASS | none |
 
-Measured through the real server at 1x: Play -> confirmed alarm on screen 35 to 40 s; the system
-delay after the window that fires (helper process + messages) is 45-80 ms for seizure and stroke
-and 270-310 ms for cardiac (its features take about 260 ms). No queue builds up: each model
+**Measured through the real server at 1x** (WebSocket client, wall clock from pressing Play to the
+detection message; the saved history loads in 0.1-0.6 s):
+
+| Scenario | Play -> alarm on screen, At the event | 25 s before the event | System delay after the window that fires |
+|---|---|---|---|
+| Cardiac: VT | 10.5 s | 35.6 s | 260-300 ms |
+| Cardiac: VF | 10.6 s (20 s before the ICU alarm) | 10.6 s (same start) | 260-290 ms |
+| Cardiac: asystole | already in alarm at 0:00 | already in alarm at 0:00 | - |
+| Cardiac: extreme bradycardia | 10.7 s | 35.6 s | 240 ms |
+| Seizure: tonic-clonic | 10.0 s | 35.0 s | 50-60 ms |
+| Seizure: aura | 15.0 s | 40.0 s | 60 ms |
+| Stroke | 14.4 s | 39.4 s | 60-75 ms |
+| Normal driving | no alarm in 4:00 | (same scenario) | - |
+
+The cardiac system delay is mostly its features (about 260 ms) in the helper process. The "Why this
+alert?" panel opens with the alarm (fast stage 0-0.3 s after it). No queue builds up: each model
 finishes long before its next input.
 
 ### Cardiac on every held-out real emergency (`python check_cardiac_heldout.py`)
 
 144 real emergencies never used for training: 24 from the CinC 2015 test split of Hajer's notebook
 (rebuilt with its own rule: 627 alarms with PPG, 126 in test) and 120 real VTs from the VTaC test
-split (17 more have no PPG). Each record is played from its start, windows every 10 s ending on the
-alarm's grid (..., 290, 300, 310 s), as in the notebook's test. Times from 290 s (earliest onset);
-in brackets, from the ICU alarm.
+split (17 more have no PPG). Each record is played from its start, a window every 10 s. Times from
+290 s (earliest onset); in brackets, from the ICU alarm. "Within 20 s" counts a missed event as not within.
 
-| Held-out set | n | Detected | Event start -> alarm: median | worst | within 20 s | An alarm earlier in the record (before 290 s) |
+**Main result: grid not aligned with the event.** In a car, the 10-s grid of the cardiac model has
+no reason to be aligned with the event, so the grid is moved by 0, 1, ..., 9 s and every record is
+counted once per position (144 x 10 = 1440 runs):
+
+| Held-out set (10 grid positions) | Runs | Detected | Within 20 s of the event start | Event start -> alarm: median | Worst case |
+|---|---|---|---|---|---|
+| **All held-out** | **1440** | **90.6 %** | **85.3 %** | **9 s (-1 s)** | **65 s (55 s)** |
+| VTaC test (real VT) | 1200 | 95.6 % | 89.3 % | 10 s (0 s) | 65 s (55 s) |
+| CinC test, 330-s records | 80 | 95.0 % | 95.0 % | 11 s (1 s) | 20 s (10 s) |
+| CinC test, 300-s records (they end at the ICU alarm) | 160 | 50.6 % | 50.6 % | 7 s (-3 s) | 10 s (0 s) |
+
+Secondary: grid aligned with the ICU alarm (windows end at ..., 290, 300, 310 s), as in the notebook's test:
+
+| Held-out set (aligned grid) | n | Detected | Within 20 s | Median | Worst case | An alarm earlier in the record (before 290 s) |
 |---|---|---|---|---|---|---|
-| CinC test | 24 | 20 (4 missed, all in 300-s records that end at the alarm) | 10 s (0 s) | 20 s (10 s) | 83 % | 14 of 24 |
-| VTaC test (VT) | 120 | 117 (97.5 %, as in the notebook) | 10 s (0 s) | 50 s (40 s) | 95 % | 80 of 120 |
-| **All held-out** | **144** | **137 (95 %)** | **10 s (0 s)** | **50 s (40 s)** | **93 %** | **94 of 144** |
-| All held-out, grid at any of 10 positions (a car is not aligned with the event) | 1440 | 91 % | 9 s (-1 s) | 65 s (55 s) | 85 % | - |
+| CinC test | 24 | 20 (4 missed, all in 300-s records that end at the alarm) | 83 % | 10 s (0 s) | 20 s (10 s) | 14 of 24 |
+| VTaC test (VT) | 120 | 117 (97.5 %, as in the notebook) | 95 % | 10 s (0 s) | 50 s (40 s) | 80 of 120 |
+| All held-out | 144 | 137 (95.1 %) | 93.1 % | 10 s (0 s) | 50 s (40 s) | 94 of 144 |
 
 The median meets the slide's 10-20 s, but not every event does. The "earlier alarm" column counts
 records where the rule fired at least once in the minutes before 290 s. These ICU minutes are not
-annotated: before a real emergency the patient is often already deteriorating, but by our rule
-these count as false alarms.
+annotated: they are **unverified alarms**, not counted as false alarms (before a real emergency the
+patient is often already deteriorating). Note: "detected" means an alarm on a window after 290 s; on
+some records (for example `a446s`) the rule was already on before 290 s and simply stayed on.
 
 ### Model time alone (`python measure_model_time.py`)
 
@@ -487,6 +566,7 @@ make_clips.py               makes the face + voice clips from the raw NeuroFace 
 server/app.py               web server + WebSocket
 server/car_loop.py          the car loop (200 ms steps, models at their own pace, decision)
 server/model_workers.py     one helper process per model
+server/history_store.py     saves each scenario's monitoring history in data/cache/monitoring_history/
 server/xai_workers.py       the 2 helper processes of the explanation layer
 server/preflight.py         start-up checks (library versions, free port)
 pipeline/sources.py         SensorSource, RecordingPlayer, GatewaySource, dataset loaders
@@ -500,7 +580,8 @@ static/                     the page (index.html, style.css, app.js, charts.js, 
 xai/                        the explanation layer: explainers, glossary, rules, build_global.py,
                             KNOWN_ISSUES.md, VALIDATION.md (artifacts/ is built locally, not in git)
 tests/test_xai.py           unit tests of the explanation layer
-tests/test_timing.py        unit tests of the detection timing (monitoring history, event start, confirmed alarm)
+tests/test_timing.py        unit tests of the detection timing (start choice, monitoring history, saved history,
+                            event start, confirmed alarm, the ICU-alarm reference of ventricular fibrillation)
 models/                     the 4 model files from the notebooks
 old/                        the previous Streamlit app (not maintained)
 ```
@@ -516,9 +597,12 @@ old/                        the previous Streamlit app (not maintained)
   The page shows this warning.
 * The healthy volunteers were sitting, not driving. Their accelerometer is a fingertip sensor,
   while OSDB comes from a wrist watch. The ICU patients are not drivers either.
-* The CinC asystole record (`a142s`) stops at the ICU alarm: only one model window sees the event,
-  so the scenario is MISSED. The VF record (`f563l`) is already in alarm 10 s before the earliest
-  onset: counted as an alarm before the event. See the timing tables above.
+* Asystole: 2 of the 3 held-out asystole records are missed (they end at the ICU alarm, so the
+  '2 windows in a row' rule never gets its second window). The demo record `a446s` is caught, but its
+  alarm is already on 40 s before the earliest onset: ALARM BEFORE EVENT. The VF record (`f563l`) is
+  in alarm 10 s before the earliest onset: its result is given relative to the ICU alarm (20 s
+  before it), not as a detection time. See the timing tables above.
+* The alarms of the monitoring history are unverified: nobody annotated those ICU minutes.
 * The event start of every scenario comes from the dataset's annotation (simulation only), with the
   precision given above. Cardiac times are measured from the earliest possible onset (upper bounds).
 * Seizure: the aura scenario is confirmed 15 s after the event start, above the slide's 10 s.

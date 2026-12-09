@@ -15,15 +15,20 @@ Event start: both datasets put the ICU alarm at 300 s. CinC 2015 says the event 
 10 s before the alarm (290-300 s); VTaC does not say (we use the same 290-300 s). So two numbers:
   "from 290 s" = from the earliest possible start (an upper bound of the real detection time),
   "from 300 s" = from the ICU monitor's alarm.
-An alarm raised on a window ending at or before 290 s is an alarm BEFORE the annotated event (the
-minutes before a real emergency are not annotated: they can be a real arrhythmia or a false alarm).
+An alarm raised on a window ending at or before 290 s is an EARLIER alarm, "unverified": the minutes
+before a real emergency are not annotated, and ICU patients often have arrhythmias before the alarm, so it
+can be a real arrhythmia or a false alarm.
 
---phases also moves the 10-s grid by 1..9 s (in a car the grid is not aligned with the event):
-detection time over all 10 phases.
+MAIN results: the unaligned grid. In a car the 10-s grid is not aligned with the event, so the grid is
+moved by 0..9 s (10 phases) and every record is counted once per phase: median, share confirmed within
+20 s of the event start, worst case. SECONDARY: the grid aligned with the alarm (windows end at 290, 300 s),
+as in the notebook's test.
 
-Run:  python check_cardiac_heldout.py              downloads the test records once (about 120 MB), then evaluates
-      python check_cardiac_heldout.py --phases     + the 10 grid phases (about 10 times longer)
-      python check_cardiac_heldout.py --no-vtac    CinC only
+Run:  python check_cardiac_heldout.py                 downloads the test records once (about 120 MB), then
+                                                      evaluates the 10 grid phases (a few minutes)
+      python check_cardiac_heldout.py --aligned-only  the aligned grid only (10 times faster)
+      python check_cardiac_heldout.py --from-csv      print the results saved by the last run again
+      python check_cardiac_heldout.py --no-vtac       CinC only
 The data goes to data/heldout/ (never committed).
 """
 import argparse
@@ -80,7 +85,7 @@ def cinc_test_events():
     t = prim[prim.record.isin(set(test))]
     print(f"CinC 2015: {len(prim)} alarms with a PPG, {len(t)} in the test split "
           f"(the notebook: 627 and 126); demo records in it: "
-          f"{', '.join(r for r in ['v255l', 'f563l', 'a142s', 'b455l'] if r in set(test))}")
+          f"{', '.join(r for r in ['v255l', 'f563l', 'a446s', 'b455l'] if r in set(test))}")
     ev = t[(t.label == 1) & t.alarm.isin(EVENTS)]
     with ThreadPoolExecutor(6) as ex:
         ok = list(ex.map(lambda r: download(f"{CINC_URL}/{r}.mat", os.path.join(CINC_DIR, f"{r}.mat")), ev.record))
@@ -180,56 +185,73 @@ def _init():
 
 def summary(df, label):
     det = df[df.alarm_at.notna()]
-    miss = df[df.alarm_at.isna()]
-    s = f"   {label:34s} n={len(df):4d}  detected {len(det):4d}  missed {len(miss):3d}"
+    within = int((det.from_290 <= 20).sum())
+    s = (f"   {label:28s} n={len(df):5d} | detected {100 * len(det) / len(df):5.1f} % | within 20 s of the event start "
+         f"{100 * within / len(df):5.1f} %")
     if len(det):
-        s += (f" | event start -> alarm: from 290 s median {det.from_290.median():4.0f} s, worst {det.from_290.max():4.0f} s"
+        s += (f" | event start -> alarm: median {det.from_290.median():3.0f} s, worst {det.from_290.max():3.0f} s"
               f" (from the ICU alarm: median {det.from_300.median():3.0f}, worst {det.from_300.max():3.0f})"
               f" | confirmation median {det.confirm.median():.0f} s, worst {det.confirm.max():.0f} s")
-    s += f" | alarm before the event in {df.alarm_before_event.notna().sum()}"
+    s += f" | earlier alarm (unverified) in {100 * df.alarm_before_event.notna().mean():.0f} %"
     return s
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--phases", action="store_true", help="also shift the 10-s grid by 1..9 s")
+    ap.add_argument("--aligned-only", action="store_true", help="only the grid aligned with the alarm (faster)")
+    ap.add_argument("--phases", action="store_true", help=argparse.SUPPRESS)      # the default now (kept for old commands)
+    ap.add_argument("--from-csv", action="store_true", help="print the results saved by the last run")
     ap.add_argument("--no-vtac", action="store_true", help="CinC test split only")
     args = ap.parse_args()
-    items = cinc_test_events() + ([] if args.no_vtac else vtac_test_events())
-    phases = list(range(10)) if args.phases else [0]
-    print(f"\nEvaluating {len(items)} real emergencies x {len(phases)} grid phase(s) ...")
-    t0 = time.perf_counter()
-    with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) - 2), initializer=_init) as ex:
-        rows = [r for rs in ex.map(run_record, items, [phases] * len(items)) for r in rs]
-    df = pd.DataFrame(rows)
-    print(f"done in {time.perf_counter() - t0:.0f} s")
     out = os.path.join(HELD, "cardiac_heldout_results.csv")
-    df.to_csv(out, index=False)
+    if args.from_csv:
+        if not os.path.exists(out):
+            sys.exit(f"No saved results ({out}): run python check_cardiac_heldout.py first.")
+        df = pd.read_csv(out)
+        if args.no_vtac:
+            df = df[df.source == "CinC"]
+    else:
+        items = cinc_test_events() + ([] if args.no_vtac else vtac_test_events())
+        phases = [0] if args.aligned_only else list(range(10))
+        print(f"\nEvaluating {len(items)} real emergencies x {len(phases)} grid phase(s) ...")
+        t0 = time.perf_counter()
+        with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) - 2), initializer=_init) as ex:
+            rows = [r for rs in ex.map(run_record, items, [phases] * len(items)) for r in rs]
+        df = pd.DataFrame(rows)
+        print(f"done in {time.perf_counter() - t0:.0f} s")
+        df.to_csv(out, index=False)
 
     al = df[df.phase == 0]
+    groups = lambda d: [("all held-out", d), ("VTaC test (real VT)", d[d.source == "VTaC"]),      # noqa: E731
+                        ("CinC test, all", d[d.source == "CinC"]),
+                        ("CinC test, 330-s records", d[(d.source == "CinC") & (d.end > 300)]),
+                        ("CinC test, 300-s records", d[(d.source == "CinC") & (d.end <= 300)])]
+    print("\nRESULTS (signal seconds; event start = 290 s, the earliest possible onset; target on the slide: "
+          "confirmed in 10-20 s)")
+    if df.phase.nunique() > 1:
+        print(f"\nMAIN: grid NOT aligned with the event (as in a car): the 10-s grid moved by 0..9 s, each record "
+              f"counted {df.phase.nunique()} times")
+        for label, d in groups(df):
+            if len(d):
+                print(summary(d, label))
+    else:
+        print("\n(MAIN results need the 10 grid phases: run without --aligned-only)")
+    print("\nSECONDARY: grid aligned with the alarm (windows end at ..., 290, 300, 310 s), as in the notebook's test")
+    for label, d in groups(al):
+        if len(d):
+            print(summary(d, label))
+
     print("\nPER RECORD (grid aligned with the alarm: windows end at ..., 290, 300, 310 s)")
     print(f"   {'record':16s} {'type':26s} {'end':>4s} {'1st over':>8s} {'alarm':>6s} {'from 290':>8s} {'from 300':>8s} "
-          f"{'confirm':>7s} {'alarm before event':>18s}   windows after 290 s (p, ! = emergency)")
+          f"{'confirm':>7s} {'earlier (unverified)':>20s}   windows after 290 s (p, ! = emergency)")
     for r in al.sort_values(["source", "type", "record"]).itertuples():
         f = lambda v: "-" if v is None or pd.isna(v) else f"{v:.0f}"      # noqa: E731
         print(f"   {r.source + ' ' + r.record:16s} {r.type:26s} {r.end:4d} {f(r.first_over):>8s} "
               f"{('MISSED' if pd.isna(r.alarm_at) else f(r.alarm_at)):>6s} {f(r.from_290):>8s} {f(r.from_300):>8s} "
-              f"{f(r.confirm):>7s} {('at ' + f(r.alarm_before_event) + ' s') if pd.notna(r.alarm_before_event) else 'no':>18s}   {r.p_after}")
-    print("\nSUMMARY (times in signal seconds; target on the slide: confirmed in 10-20 s)")
-    for (label, d) in [("CinC test, all", al[al.source == "CinC"]),
-                       ("CinC test, 330-s records", al[(al.source == "CinC") & (al.end > 300)]),
-                       ("CinC test, 300-s records", al[(al.source == "CinC") & (al.end <= 300)]),
-                       ("VTaC test (real VT)", al[al.source == "VTaC"]),
-                       ("all held-out", al)]:
-        if len(d):
-            print(summary(d, label))
-    if args.phases:
-        print("\nGRID PHASE: the same, over all 10 phases of the 10-s grid (each record counted 10 times)")
-        for (label, d) in [("CinC test, 330-s records", df[(df.source == "CinC") & (df.end > 300)]),
-                           ("VTaC test (real VT)", df[df.source == "VTaC"]), ("all held-out", df)]:
-            if len(d):
-                print(summary(d, label))
-    print(f"\nRows saved to {out}")
+              f"{f(r.confirm):>7s} {('at ' + f(r.alarm_before_event) + ' s') if pd.notna(r.alarm_before_event) else 'no':>20s}   {r.p_after}")
+    print(f"\nRows saved in {out}")
+    print("within 20 s = share of ALL records (a missed event counts as not within). Earlier alarm (unverified) = an")
+    print("alarm on a window ending at or before 290 s: not annotated, can be a real arrhythmia or a false alarm.")
     print("300-s CinC records end AT the alarm: only the window ending at 300 s sees the event, so the")
     print("'2 in a row' half of the rule cannot fire there (a missed event can still be a real miss).")
 

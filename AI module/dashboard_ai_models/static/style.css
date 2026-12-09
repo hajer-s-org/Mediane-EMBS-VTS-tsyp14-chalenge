@@ -75,6 +75,10 @@ button.link { background: none; border: none; color: var(--text-2); text-decorat
 .confirm-line div::before { content: "\25B6  "; font-size: 11px; }
 .detect-line { background: rgba(0,0,0,.22); border-radius: 6px; padding: 3px 8px; display: inline-block; }
 .detect-line .miss { text-decoration: underline; }
+.detect-line .sub { font-weight: 400; opacity: .85; font-size: 13px; }
+.history-line { font-size: 13px; margin-top: 6px; opacity: .8; }
+.history-line:empty { display: none; }
+.start-label { font-size: 13px; color: var(--text-2); margin-left: 4px; }
 .log-list .hist { color: var(--muted); }
 .banner-side { text-align: right; min-width: 120px; }
 .big { font-size: 34px; font-weight: 700; }

@@ -1,7 +1,10 @@
 """Web server: serves the page and streams the car loop to the browser over a WebSocket.
 
 At start-up it loads the data (all scenarios) and the 4 models (in their helper processes).
-The browser sends only 3 commands: play one scenario, play all scenarios, stop.
+The browser sends only 3 commands: play one scenario, play all scenarios (both with the start choice:
+"event" = 0:00 at the event start, "before" = 25 s before it), stop.
+The monitoring history of every scenario is loaded from data/cache/monitoring_history/ (or computed and saved
+there if missing or out of date) in the background right after start-up.
 """
 import asyncio
 import json
@@ -13,7 +16,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from pipeline import HOWTO
-from pipeline.scenarios import ROOT, build_scenarios, missing_data
+from pipeline.scenarios import DEFAULT_START, ROOT, STARTS, build_scenarios, missing_data
 from .car_loop import CarLoop, clean
 from .model_workers import start_workers
 from .xai_workers import start_xai
@@ -39,7 +42,8 @@ async def lifespan(app):
     print("Loading the data of every scenario ...")
     scenarios = await asyncio.to_thread(build_scenarios, lambda m: print("  ", m))
     for s in scenarios:
-        print(f"   {s.name:36s} {s.duration:5.0f} s  {'SIMULATED' if s.simulated else 'real recordings'}")
+        if s.start == DEFAULT_START:
+            print(f"   {s.name:36s} {s.duration:5.0f} s  {'SIMULATED' if s.simulated else 'real recordings'}")
     no_data = missing_data()
     if no_data:
         print(f"   Optional data missing (the dashboard runs; see {HOWTO}, step 4):")
@@ -66,7 +70,7 @@ async def lifespan(app):
                  f"({HOWTO}, step 5)" if missing else ""))
     app.state.loop = CarLoop(scenarios, workers, broadcast, infos, xai=xai, xai_info=xai_info)
     # each scenario's monitoring history, computed once in the background (a Play pressed meanwhile waits a few s)
-    prepare = asyncio.create_task(app.state.loop.prepare_histories())
+    prepare = asyncio.create_task(_prepare(app.state.loop))
     print("Ready.")
     yield
     prepare.cancel()
@@ -84,6 +88,13 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 @app.get("/")
 def index():
     return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-store"})
+
+
+async def _prepare(loop):
+    count = await loop.prepare_histories()
+    if count:
+        print("   monitoring history: " + ", ".join(f"{n} {where}" for where, n in sorted(count.items()))
+              + " (saved in data/cache/monitoring_history/)", flush=True)
 
 
 async def _sender(ws, q):
@@ -104,10 +115,11 @@ async def websocket(ws: WebSocket):
     try:
         while True:
             cmd = json.loads(await ws.receive_text())
-            if cmd.get("cmd") == "play" and cmd.get("scenario") in loop.scenarios:
-                loop.play([cmd["scenario"]])
+            start = cmd.get("start") if cmd.get("start") in STARTS else DEFAULT_START
+            if cmd.get("cmd") == "play" and cmd.get("scenario") in loop.order:
+                loop.play([cmd["scenario"]], start)
             elif cmd.get("cmd") == "play_all":
-                loop.play(loop.order)
+                loop.play(loop.order, start)
             elif cmd.get("cmd") == "stop":
                 await loop.stop()
     except (WebSocketDisconnect, RuntimeError):

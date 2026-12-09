@@ -1,5 +1,5 @@
 // CabinGuard live screen: receives the car loop's messages over the WebSocket and draws them.
-// The only things the user chooses are the scenario, Play / Play all and Stop.
+// The only things the user chooses are the scenario, where it starts (at the event / 25 s before), Play / Play all and Stop.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -56,12 +56,12 @@ function connect() {
   ws.onmessage = (e) => handle(JSON.parse(e.data));
 }
 const send = (cmd) => ws && ws.readyState === 1 && ws.send(JSON.stringify(cmd));
-$("play").onclick = () => send({ cmd: "play", scenario: $("scenario").value });
-$("playall").onclick = () => send({ cmd: "play_all" });
+$("play").onclick = () => send({ cmd: "play", scenario: $("scenario").value, start: $("start").value });
+$("playall").onclick = () => send({ cmd: "play_all", start: $("start").value });
 $("stop").onclick = () => send({ cmd: "stop" });
 
 function setButtons(ready, playing) {
-  for (const id of ["scenario", "play", "playall"]) $(id).disabled = !ready;
+  for (const id of ["scenario", "start", "play", "playall"]) $(id).disabled = !ready;
   $("stop").disabled = !playing;
 }
 
@@ -91,6 +91,8 @@ function onHello(m) {
   const sel = $("scenario");
   sel.innerHTML = m.scenarios.map((s) => `<option>${esc(s.name)}</option>`).join("");
   sel.value = m.scenarios[0] ? m.scenarios[0].name : "";
+  $("start").innerHTML = (m.starts || []).map((s) => `<option value="${esc(s.key)}">${esc(s.label)}</option>`).join("");
+  $("start").value = m.default_start || "event";
   $("models").innerHTML = m.models.map((x) =>
     `<div><b>${esc(x.model)}</b> ${esc(x.files.join(" + "))}</div>`).join("");
   setButtons(true, m.playing);
@@ -101,26 +103,31 @@ function onHello(m) {
 function onScenario(m) {
   sc = m;
   $("scenario").value = m.name;
+  if (m.start) $("start").value = m.start;
   setButtons(true, true);
   fhist = {}; last = {}; prevFeatures = {};
   for (const c of [ecg, ppg, acc]) c.reset();
   face.reset();
   const thr = {};
   for (const x of info.models) thr[x.model] = x.threshold;
-  prob.reset(m.duration, m.event, thr, m.marks || [], m.history || 0);
-  $("confirmLine").innerHTML = ""; $("detectLine").innerHTML = "";
+  prob.reset(m.duration, m.event, thr, m.marks || [], m.shown_history || 0, m.reference);
+  $("confirmLine").innerHTML = ""; $("detectLine").innerHTML = ""; $("historyLine").textContent = "";
   Object.assign(clock, { last: 0, wall: performance.now(), shown: 0, active: true });
   $("clockTotal").textContent = ` / ${fmtTime(m.duration)}`;
   $("playlist").textContent = m.total > 1 ? `scenario ${m.index + 1} of ${m.total}` : "";
   $("sources").innerHTML = (m.simulated ? `<span class="badge-sim">SIMULATED</span>` : "") +
     Object.entries(m.sources).map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join("");
-  const target = m.target ? [`Target on the slide: confirmed ${m.target.text} after the event starts.`] : [];
+  const target = m.reference
+    ? [`Result given relative to ${m.reference[1]} (at ${fmtTime(m.reference[0])}), not as a detection time.`]
+    : m.target ? [`Target on the slide: confirmed ${m.target.text} after the event starts.`] : [];
   const annot = m.annotation ? [`Event start (simulation only): ${m.annotation}`] : [];
-  $("notes").innerHTML = m.notes.concat(annot, target).map((n) => `<div>${esc(n)}</div>`).join("");
+  const start = m.event ? [`Start: ${m.reference ? "30 s before the ICU monitor's alarm (this scenario, whatever the choice)" : m.start_text.toLowerCase()}` +
+    (m.history ? `; 0:00 = Play, the ${fmtTime(m.shown_history).replace("0:", "")} s in grey before it are the end of the monitoring history.` : ".")] : [];
+  $("notes").innerHTML = start.concat(m.notes, annot, target).map((n) => `<div>${esc(n)}</div>`).join("");
   $("ecgSrc").textContent = m.sources["ECG + PPG"] || "";
   $("faceLabel").textContent = "";
   $("log").innerHTML = "";
-  logLine(0, `<span class="result">Scenario: ${esc(m.name)}</span> <span class="muted">(${esc(m.event_text)})</span>`);
+  logLine(0, `<span class="result">Scenario: ${esc(m.name)}</span> <span class="muted">(${esc(m.event_text)}${m.event ? `; start: ${esc(m.start_text.toLowerCase())}` : ""})</span>`);
   setBanner({ state: "Normal", group: "Normal", confidence: null, by: null, candidates: {} });
   $("truth").textContent = "normal driving";
   XAI.onScenario(m);
@@ -178,27 +185,47 @@ function renderConfirm() {
   $("confirmLine").innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join("");
 }
 
-// the monitoring history: real data fed to the models before 0:00 (never counted in a detection time)
+// the monitoring history: real data fed to the models before 0:00 (never counted in a detection time).
+// Its alarms are "unverified": the minutes before an ICU alarm are not annotated (Normal driving is the false-alarm test).
 function onHistory(m) {
   if (m.stage === "start") {
-    if (!m.cached) toast(`Loading the monitoring history: ${fmtTime(m.seconds)} of real data before 0:00 ...`, "", 6000);
+    if (!m.cached) toast(`Computing the monitoring history: ${fmtTime(m.seconds)} of real data before 0:00 (saved for next time) ...`, "", 6000);
     return;
+  }
+  if (m.tail) {                       // its last 30 s of signals, drawn in grey left of 0:00
+    ecg.push(m.tail.t_end, m.tail.ecg); ppg.push(m.tail.t_end, m.tail.ppg); acc.push(m.tail.t_end, m.tail.acc);
   }
   const runs = Object.entries(m.runs).filter(([, n]) => n).map(([k, n]) =>
     `${k.toLowerCase()} ${n} ${{ Cardiac: "windows", Seizure: "blocks", Stroke: "clips" }[k]}`).join(", ");
-  const alarms = m.alarms.length
-    ? `${m.alarms.length} alarm(s), counted as false alarms: ${m.alarms.map((a) => `${a.state} at ${fmtTime(a.t)}`).join(", ")}`
-    : "no alarm";
-  prob.historyText = `Monitoring history before 0:00 (not drawn, not counted): ${fmtTime(m.seconds).replace("−", "")} of real data, ${alarms}.`;
-  logLine(-m.seconds, `<span class="hist">Monitoring history: ${fmtTime(m.seconds).replace("−", "")} of real data fed to the models before 0:00 (${esc(runs)}); ${esc(alarms)}.</span>`);
+  const n = m.alarms.length;
+  const count = n ? `${n} earlier alarm${n > 1 ? "s" : ""}, unverified` : "no earlier alarm";
+  const list = n ? ` (${m.alarms.map((a) => `${a.state} at ${fmtTime(a.t)}`).join(", ")})` : "";
+  const len = fmtTime(m.seconds).replace("−", "");
+  $("historyLine").textContent = `Monitoring history: ${count}`;
+  $("historyLine").title = n ? "Alarms raised before 0:00, in the part of the recording nobody annotated. ICU patients often have " +
+    "arrhythmias before the alarm, so they are neither confirmed nor counted as false alarms. Normal driving is the false-alarm test." : "";
+  prob.historyText = `Monitoring history: ${len} of real data before 0:00 (last ${fmtTime(sc ? sc.shown_history : 0).replace("0:", "")} s in grey), ${count}${list}. Never counted in a detection time.`;
+  logLine(-m.seconds, `<span class="hist">Monitoring history: ${len} of real data fed to the models before 0:00 (${esc(runs)}); ${esc(count + list)}.</span>`);
 }
 
-// the expected alarm is confirmed: time from the annotated event start, and the rule's own wait
+// the expected alarm is confirmed: time from the annotated event start, and the rule's own wait.
+// Ventricular fibrillation: relative to the ICU monitor's alarm instead (not a detection time).
+function refText(dt, label) {
+  return Math.abs(dt) < 0.05 ? `Alarm at the same time as ${label}` : `Alarm ${Math.abs(dt).toFixed(0)} s ${dt < 0 ? "before" : "after"} ${label}`;
+}
+
 function onDetection(d) {
+  if (d.reference) {
+    const txt = refText(d.from_reference, d.reference);
+    prob.detection = { t: d.alarm_at, model: d.model, reference: txt.replace("Alarm ", "") };
+    $("detectLine").innerHTML = `${esc(txt)} <span class="sub">(${d.play_to_alarm.toFixed(1)} s after Play; not a detection time: the model alarms before the earliest possible onset)</span>`;
+    return;
+  }
   prob.detection = { t: d.alarm_at, model: d.model, dt: d.from_event };
   const conf = d.confirm === null ? "" : ` &middot; confirmed in ${d.confirm.toFixed(1)} s after the first ${d.model === "Seizure" ? "block" : d.model === "Stroke" ? "clip" : "window"} over the threshold`;
   const tgt = d.target ? ` (target ${esc(d.target.text)}: <span class="${d.within_target ? "" : "miss"}">${d.within_target ? "met" : "NOT met"}</span>)` : "";
-  $("detectLine").innerHTML = `Detected ${d.from_event.toFixed(1)} s after the event started${conf}${tgt}`;
+  $("detectLine").innerHTML = `Detected ${d.from_event.toFixed(1)} s after the event started${conf}${tgt}` +
+    (Math.abs(d.play_to_alarm - d.from_event) > 0.05 ? ` <span class="sub">(${d.play_to_alarm.toFixed(1)} s after Play)</span>` : "");
 }
 
 // +1 / -1 when the newest value jumps much more than the usual step-to-step change, else 0.
@@ -307,8 +334,8 @@ function onDecision(d) {
   if (d.change) {
     prob.state(d.t, d.change.to);
     const how = `${d.change.by ? `${esc(d.change.by)} model, P ${d.change.confidence.toFixed(2)}` : "no model in alarm"}`;
-    if (d.history) {                 // monitoring history: logged, never explained, counted as a false alarm
-      const fa = groupOf(d.change.to) !== "Normal" ? ", counted as a false alarm" : "";
+    if (d.history) {                 // monitoring history: logged, never explained, an unverified alarm
+      const fa = groupOf(d.change.to) !== "Normal" ? ", unverified alarm" : "";
       logLine(d.t, `<span class="hist">${esc(d.change.from)} &rarr; <b>${esc(d.change.to)}</b> (monitoring history${fa}; ${how})</span>`);
       return;
     }
@@ -333,12 +360,13 @@ function resultText(s) {
     return s.other_alarms.length ? `false alarm(s): ${s.other_alarms.map(([t, x]) => `${x} at ${fmtTime(t)}`).join(", ")}` : "stayed Normal the whole time";
   }
   const det = s.detected_at === null ? "MISSED"
-    : s.delay < 0 ? `in alarm since ${fmtTime(s.detected_at)}, BEFORE the event start (${s.delay.toFixed(0)} s): counted as a false alarm`
+    : s.reference ? `${refText(s.from_reference, s.reference[1])} (${s.play_to_alarm.toFixed(1)} s after Play; not a detection time)`
+    : s.delay < 0 ? `in alarm since ${fmtTime(s.detected_at)}, BEFORE the event start (${s.delay.toFixed(0)} s): not a detection`
     : `detected ${s.delay.toFixed(1)} s after the event start` + (s.confirm !== null ? `, confirmed ${s.confirm.toFixed(1)} s after the first window over the threshold` : "")
       + (s.target ? ` (target ${s.target.text}: ${s.verdict === "PASS" ? "met" : "NOT met"})` : "");
-  const fa = s.history_alarms.map(([t, x]) => `${x} at ${fmtTime(t)} (monitoring history)`)
-    .concat(s.other_alarms.map(([t, x]) => `${x} at ${fmtTime(t)}`));
-  return `expected ${s.expected}: ${det}${fa.length ? `; false alarms: ${fa.join(", ")}` : ""}`;
+  const fa = s.other_alarms.map(([t, x]) => `${x} at ${fmtTime(t)}`);
+  const un = s.unverified_alarms.length ? `; monitoring history: ${s.unverified_alarms.length} earlier alarm${s.unverified_alarms.length > 1 ? "s" : ""}, unverified` : "";
+  return `expected ${s.expected}: ${det}${fa.length ? `; other alarms: ${fa.join(", ")}` : ""}${un}`;
 }
 
 function onEnd(s) {

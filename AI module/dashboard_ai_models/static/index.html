@@ -8,12 +8,14 @@
 </head>
 <body>
 
-<!-- 1. top bar: the only control is the scenario -->
+<!-- 1. top bar: the only controls are the scenario and where it starts -->
 <header class="topbar">
   <div class="brand"><b>CabinGuard</b><span>in-cabin medical event detection</span></div>
   <div class="controls">
     <label for="scenario" class="sr">Scenario</label>
     <select id="scenario" disabled></select>
+    <label for="start" class="start-label" title="Where 0:00 (Play) is: at the annotated event start, or 25 s before it. The monitoring history before 0:00 is always fed to the models; its last 30 s are drawn in grey.">Start</label>
+    <select id="start" disabled title="Where 0:00 (Play) is: at the annotated event start, or 25 s before it."></select>
     <button id="play" disabled>&#9654; Play</button>
     <button id="playall" disabled>Play all scenarios</button>
     <button id="stop" disabled>&#9632; Stop</button>
@@ -41,6 +43,7 @@
       <div id="stateWhy" class="why">Choose a scenario and press Play.</div>
       <div id="confirmLine" class="confirm-line" aria-live="polite"></div>
       <div id="detectLine" class="detect-line" aria-live="polite"></div>
+      <div id="historyLine" class="history-line"></div>
     </div>
     <div class="banner-side">
       <div class="small">confidence</div>
