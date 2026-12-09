@@ -126,6 +126,20 @@ def counted_from(sc):
     return 0.0 if sc.reference else sc.event[0]
 
 
+def last_face(clip):
+    """The last image of a camera clip with all 68 face points: {"clip": name, "t_rel": s into the clip,
+    "pts": 68 x [x, y]}, or None. Shown on the page when a stroke alert is opened (never sent to the model)."""
+    pts = clip.get("pts68")
+    if pts is None:
+        return None
+    ok = np.nonzero(np.isfinite(np.asarray(pts, float)).all(axis=(1, 2)))[0]
+    if not len(ok):
+        return None
+    k = int(ok[-1])
+    return {"clip": clip.get("label"), "t_rel": float(clip["t_rel"][k]),
+            "pts": np.round(np.asarray(pts[k], float), 2).tolist()}
+
+
 class Drive:
     """Everything about one scenario playback: signal buffers, model results, decision, log."""
 
@@ -261,7 +275,9 @@ class CarLoop:
             sensors_ms = round(1000 * (time.perf_counter() - t0), 2)
             ev = sc.event
             await self.send({"type": "signal", "t": t, "ecg": d["ecg"], "ppg": d["ppg"], "acc": d["acc"],
-                             "face": [[ft, pts, label] for ft, pts, label in d["face"]],
+                             # the player stamps images in recording time (history included): the page
+                             # draws them in screen time (0 = Play), like the other signals
+                             "face": [[round(ft - sc.history, 3), pts, label] for ft, pts, label in d["face"]],
                              "event": bool(ev and ev[0] <= t <= ev[1] + TICK)})
             jobs, waiting = self._jobs(dv, d, k)
             if waiting:
@@ -316,7 +332,7 @@ class CarLoop:
         if d["clip"] is not None:
             c = d["clip"]
             clip = {key: c.get(key) for key in ("pts", "blend", "t", "audio", "sr", "label", "voice")}
-            jobs.append(("Stroke", (clip,), {"healthy_recording": c.get("healthy")}))
+            jobs.append(("Stroke", (clip,), {"healthy_recording": c.get("healthy"), "_face": last_face(c)}))
         return jobs, waiting
 
     # ------------------------------------------------------------------ monitoring history
@@ -438,10 +454,13 @@ class CarLoop:
             if self.robot and not history:            # the monitoring history never moves the robot car
                 self.robot.on_decision(dec, t)
         ms = dict(r["ms"], sensors=sensors_ms, decision=round(1000 * (time.perf_counter() - t0), 2))
-        browser_extra = {k: v for k, v in r["extra"].items() if k != "type_features"}
+        browser_extra = {k: v for k, v in r["extra"].items() if k != "type_features" and not k.startswith("_")}
+        decision = {"type": "decision", "t": t, **dec, "change": change, "alert_id": dv.alert_id, "history": history}
+        if new_alert and not history and dec["by"] == "Stroke" and dv.last["Stroke"]:
+            decision["trigger_face"] = dv.last["Stroke"]["extra"].get("_face")   # the clip behind the alert
         msgs = [{"type": "model", "model": name, "t": t, "ms": ms, "extra": browser_extra, "history": history,
                  **{k: r[k] for k in ("p", "alarm", "threshold", "rule", "status", "key", "features", "over", "confirm")}},
-                {"type": "decision", "t": t, **dec, "change": change, "alert_id": dv.alert_id, "history": history}]
+                decision]
         det = self._detection(dv, change) if change and not history else None
         if det:
             msgs.append(det)

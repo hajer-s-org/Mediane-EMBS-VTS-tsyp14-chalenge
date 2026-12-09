@@ -149,6 +149,7 @@ button.hold.holding .hold-fill { width: 100%; transition: width 2s linear; }
 .sig { margin-bottom: 6px; }
 .sig-head { font-size: 13.5px; color: var(--text); display: flex; align-items: center; gap: 6px; }
 .sig-head .src { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
+.sig-head .face-live { font-size: 12px; padding: 0 2px; white-space: nowrap; }
 .sig canvas { width: 100%; height: 104px; display: block; background: #141413; border-radius: 8px; }
 .sig.face canvas { height: 206px; }
 

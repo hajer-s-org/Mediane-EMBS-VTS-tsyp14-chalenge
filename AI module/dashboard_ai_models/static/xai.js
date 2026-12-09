@@ -41,7 +41,8 @@ const XAI = (() => {
   function onAlert(d) {
     const id = d.change.alert_id;
     if (!id || S.alerts[id]) return;
-    S.alerts[id] = { id, t: d.t, model: d.by, state: d.state, e: null, seenAt: performance.now(), ended: null };
+    S.alerts[id] = { id, t: d.t, model: d.by, state: d.state, e: null, seenAt: performance.now(), ended: null,
+                     face: d.trigger_face || null };        // stroke: last image of the clip behind the alert
     prob.marker(d.t, id, d.by);
     show(id, true);
   }
@@ -75,9 +76,11 @@ const XAI = (() => {
     if (!el("xaiDrawer").hidden) renderDrawer();
   }
 
+  // a click on an alert (timeline marker or "why?" in the event log); app.js shows its face, if any
   function reopen(id) {
     if (!S.alerts[id]) return;
     show(id, true);
+    if (api.onReopen) api.onReopen(S.alerts[id]);
   }
 
   function flash() {
@@ -373,5 +376,6 @@ const XAI = (() => {
   el("xaiTabs").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) { S.tab = b.dataset.tab; renderDrawer(); } });
   el("closeXai").onclick = closeDrawer;
 
-  return { onHello, onScenario, onAlert, onNormal, onMessage, reopen, openDrawer, closeDrawer, state: S };
+  const api = { onHello, onScenario, onAlert, onNormal, onMessage, reopen, openDrawer, closeDrawer, state: S, onReopen: null };
+  return api;
 })();

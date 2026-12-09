@@ -77,7 +77,10 @@ const FACE_LINES = [[0, 16, false], [17, 21, false], [22, 26, false], [27, 30, f
 
 class FaceView {
   constructor(canvas) { this.canvas = canvas; this.reset(); }
-  reset() { this.frames = []; this.box = null; }
+  reset() { this.frames = []; this.box = null; this.pinned = null; }
+  // a fixed image instead of the live one (the clip that triggered a stroke alert, opened by a click)
+  pin(pts, caption) { this.pinned = { pts, caption }; this.box = null; }
+  unpin() { if (this.pinned) { this.pinned = null; this.box = null; } }
   push(frames) { for (const f of frames) this.frames.push(f); if (this.frames.length > 120) this.frames.splice(0, this.frames.length - 120); }
   current(now) {                              // latest image not in the future, if recent
     let f = null;
@@ -87,7 +90,7 @@ class FaceView {
   draw(now) {
     const { ctx, w, h } = fitCanvas(this.canvas);
     ctx.clearRect(0, 0, w, h);
-    const f = this.current(now);
+    const f = this.pinned ? [now, this.pinned.pts] : this.current(now);
     if (!f) {
       ctx.fillStyle = INK.muted; ctx.font = "15px system-ui, sans-serif"; ctx.textAlign = "center";
       ctx.fillText(this.frames.length ? "between two clips" : "no camera clip yet", w / 2, h / 2);
@@ -115,6 +118,10 @@ class FaceView {
     ctx.stroke();
     ctx.fillStyle = INK.primary;
     for (const [x, y] of p) { ctx.beginPath(); ctx.arc(X(x), Y(y), 2.2, 0, 2 * Math.PI); ctx.fill(); }
+    if (this.pinned && this.pinned.caption) {
+      ctx.fillStyle = INK.muted; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(this.pinned.caption, w / 2, 14);
+    }
   }
 }
 

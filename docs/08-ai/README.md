@@ -159,6 +159,6 @@ Prometheus has no `ai` job: the AI service is not deployed on the VPS
 `python -m unittest discover -s tests -v`: admin console, dashboard gateway and playback, gateway
 signing and outbox, observability, car provisioning, robot link, TLS, units, explanation layer
 (`test_xai`), detection timing (`test_timing`), and monitoring-history safety, live data and the
-page's `wss://` over HTTPS (`test_history_safety`). `python check_scenarios.py` plays every scenario
+page's `wss://` over HTTPS (`test_history_safety`), and the face panel (`test_face_panel`). `python check_scenarios.py` plays every scenario
 in both start choices and applies the quality gate. These tests do not run
 in CI. Model quality is covered by [model-validation.md](model-validation.md).

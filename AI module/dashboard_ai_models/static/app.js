@@ -17,6 +17,7 @@ const DISPLAY_DELAY = 0.3;            // s: the screen plays 0.3 s behind the da
 // ------------------------------------------------------------------ state
 let ws = null, info = { scenarios: [], models: [] }, sc = null;
 let fhist = {}, last = {}, prevFeatures = {}, drawerTab = "Cardiac";
+let faceClip = "";                   // label of the camera clip playing in the replay
 let warm = {};                       // live data: model -> "warming up, ..." until its first full input
 const clock = { last: 0, wall: 0, shown: 0, active: false };
 const ecg = new StripChart($("ecg"), { fs: 250, span: 10, color: "#3987e5" });
@@ -325,7 +326,7 @@ function onScenario(m) {
   fhist = {}; last = {}; prevFeatures = {}; warm = {};
   $("startPick").hidden = !!m.live;
   for (const c of [ecg, ppg, acc]) c.reset();
-  face.reset();
+  face.reset(); faceClip = ""; $("faceLive").hidden = true;
   const thr = {};
   for (const x of info.models) thr[x.model] = x.threshold;
   prob.reset(m.duration, m.event, thr, m.marks || [], m.shown_history || 0, m.reference);
@@ -358,8 +359,8 @@ function onSignal(m) {
   ecg.push(m.t, m.ecg); ppg.push(m.t, m.ppg); acc.push(m.t, m.acc);
   if (m.face.length) {
     face.push(m.face.map((f) => [f[0], f[1]]));
-    const lbl = m.face[m.face.length - 1][2];
-    $("faceLabel").textContent = `clip ${lbl}`;
+    faceClip = `clip ${m.face[m.face.length - 1][2]}`;
+    if (!face.pinned) $("faceLabel").textContent = faceClip;
   }
   Object.assign(clock, { last: m.t, wall: performance.now() });
   $("truth").textContent = sc && sc.live ? "live data (no annotated event)"
@@ -562,11 +563,32 @@ function onDecision(d) {
     const isNew = aid && groupOf(d.change.from) !== groupOf(d.change.to);
     const why = aid ? ` <button class="xai-link" data-alert="${esc(aid)}" title="Why this alert?">&#9432; why?</button>` : "";
     logLine(d.t, `${esc(d.change.from)} &rarr; <b>${esc(d.change.to)}</b> <span class="muted">${how}</span>${why}`);
-    if (isNew) XAI.onAlert(d);
+    if (isNew) { XAI.onAlert(d); faceLive(); }      // a new alert: the panel follows the replay again
     if (groupOf(d.change.to) === "Normal") XAI.onNormal(d.t);
   }
 }
 prob.onMarker = (id) => XAI.reopen(id);
+
+// Face panel when an alert is clicked. Stroke: the last image of the clip that triggered the alert.
+// Seizure / cardiac: the face is not part of that decision, so the panel keeps the live replay.
+XAI.onReopen = (a) => {
+  if (a.model === "Stroke" && a.face) {
+    face.pin(a.face.pts, "clip that triggered the alert");
+    $("faceLabel").textContent = `clip ${a.face.clip} · clip that triggered the alert`;
+    $("faceLabel").title = `Last image of clip ${a.face.clip} (${a.face.t_rel.toFixed(1)} s into the clip), the clip whose ` +
+      `result raised the stroke alert at ${fmtTime(a.t)}. The replay goes on: "back to live" shows it again.`;
+    $("faceLive").hidden = false;
+  } else {
+    faceLive();
+  }
+};
+function faceLive() {
+  face.unpin();
+  $("faceLabel").textContent = faceClip;
+  $("faceLabel").title = "";
+  $("faceLive").hidden = true;
+}
+$("faceLive").onclick = faceLive;
 
 function logLine(t, html) {
   const el = document.createElement("div");

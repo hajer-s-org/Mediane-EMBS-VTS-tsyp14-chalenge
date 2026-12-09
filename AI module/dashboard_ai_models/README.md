@@ -368,7 +368,17 @@ On the page:
    orange ↑ pushes towards the alarm, blue ↓ towards normal.
 4. **Evidence** and **About this model** open the details on the right; **Close** closes them.
 5. **To see an older alert again:** click its ⓘ marker on the timeline of the "Probability over
-   the drive" chart, or its **ⓘ why?** button in the Event log.
+   the drive" chart, or its **ⓘ why?** button in the Event log. For a **stroke** alert, the
+   **Face points, camera** panel then shows the last image of the clip that triggered it, labelled
+   with the clip name and `clip that triggered the alert`; **back to live** (or the next alert)
+   returns to the replay. Seizure and cardiac alerts do not use the face, so the panel keeps
+   showing the replay.
+
+The **Face points, camera** panel follows the replay: the healthy (or, in the stroke scenario,
+post-stroke) NeuroFace clips play back to back, 7.6 to 22.6 s each, with 0.5 s between two
+recordings. That gap is part of the clip timing the stroke model sees (a clip is scored when it
+ends), so it is not shortened; the page keeps the last image up to 1 s, so `between two clips`
+only shows if a clip is missing.
 
 For now, seizure alerts are fully explained; cardiac and stroke alerts only show which model won
 and why (their explainers come next). To stop the server, press **Ctrl+C** in the terminal.
@@ -705,6 +715,7 @@ tests/test_timing.py        unit tests of the detection timing (start choice, mo
                             event start, confirmed alarm, the ICU-alarm reference of ventricular fibrillation)
 tests/test_history_safety.py  the monitoring history never reaches the robot car, the gateway, XAI or the
                             metrics; live data (warm-up, no event start); wss:// over https://
+tests/test_face_panel.py    face images in screen time; the stroke alert's triggering clip; stroke input unchanged
 tests/test_*.py (others)    gateway, driver list, robot link, TLS, metrics, car provisioning
 models/                     the 4 model files from the notebooks, manifest.json (approved SHA-256)
 requirements.lock           exact versions of the validated environment (Python 3.12, Windows)
