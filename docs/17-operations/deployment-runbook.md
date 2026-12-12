@@ -109,7 +109,7 @@ with the previous image when an image rollback is expected.
 | Production branch | `main` |
 | Root directory | `frontend/apps/web`, with source files outside the root directory included |
 | Node.js | 24.x |
-| Install command | `cd ../.. && pnpm install --frozen-lockfile` |
+| Install command | `cd ../.. && pnpm install --frozen-lockfile`, set in `frontend/apps/web/vercel.json`, which overrides the dashboard. Never start it with `npm exec`: `devEngines` rejects npm (`EBADDEVENGINES`) |
 | Build command | `cd ../.. && pnpm exec turbo run build --filter=web` |
 | Environment | `NEXT_PUBLIC_API_BASE_URL=/api/v1`, `API_PROXY_TARGET=https://<api-domain>` (origin only, no path) |
 
