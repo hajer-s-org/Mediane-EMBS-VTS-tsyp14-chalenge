@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/auth_panel_layout.dart';
 import 'package:driver_health_app/core/presentation/widgets/gradient_button.dart';
@@ -68,7 +69,9 @@ class _AuthenticatorConfirmScreenState
     final failure = state.confirmFailure;
 
     return AuthPanelLayout(
-      onBack: () => context.pop(),
+      onBack: () => context.popOrGo(
+        widget.required ? AppRoutes.mfaSetup : AppRoutes.securityAuthenticator,
+      ),
       backgroundAlignment: const Alignment(-0.6, 0.1),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

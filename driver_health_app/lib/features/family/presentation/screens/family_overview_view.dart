@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
-import 'package:driver_health_app/core/presentation/widgets/gradient_button.dart';
 import 'package:driver_health_app/core/presentation/widgets/inline_message.dart';
 import 'package:driver_health_app/core/presentation/widgets/surface_card.dart';
 import 'package:driver_health_app/core/session/auth_state.dart';
@@ -30,7 +29,6 @@ class FamilyOverviewView extends ConsumerWidget {
     final auth = ref.watch(authStateProvider);
     final myId = auth is AuthSignedIn ? auth.userId : null;
     final me = family.members.where((m) => m.userId == myId).firstOrNull;
-    final pending = family.pendingRequestCount;
 
     return ContentPage(
       title: 'My family',
@@ -44,10 +42,17 @@ class FamilyOverviewView extends ConsumerWidget {
       ),
       children: [
         const FamilyIncidentsSection(),
-        _Header(
-          family: family,
-          onRequests: () => unawaited(context.push(AppRoutes.familyRequests)),
-        ),
+        _Header(family: family),
+        const SizedBox(height: 12),
+        _Actions(family: family, canShare: me != null),
+        if (family.isOwner && family.isFull) ...[
+          const SizedBox(height: 10),
+          const InlineMessage(
+            tone: InlineMessageTone.info,
+            message:
+                'Your family is full. Remove a member to invite someone new.',
+          ),
+        ],
         const SizedBox(height: 24),
         Semantics(
           header: true,
@@ -101,46 +106,18 @@ class FamilyOverviewView extends ConsumerWidget {
             ),
           ),
         ],
-        if (family.isOwner) ...[
-          const SizedBox(height: 20),
-          if (family.isFull)
-            const InlineMessage(
-              tone: InlineMessageTone.info,
-              message:
-                  'Your family is full. Remove a member to invite someone '
-                  'new.',
-            )
-          else
-            GradientButton(
-              label: 'Invite member',
-              onPressed: () => unawaited(context.push(AppRoutes.familyInvite)),
-            ),
-          if (pending == 0) ...[
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () =>
-                  unawaited(context.push(AppRoutes.familyRequests)),
-              child: const Text(
-                'Join requests',
-                style: TextStyle(color: AppColors.cyan),
-              ),
-            ),
-          ],
-        ],
       ],
     );
   }
 }
 
 class _Header extends StatelessWidget {
-  const new({required this.family, required this.onRequests});
+  const new({required this.family});
 
   final Family family;
-  final VoidCallback onRequests;
 
   @override
   Widget build(BuildContext context) {
-    final pending = family.pendingRequestCount;
     return SurfaceCard(
       highlighted: true,
       child: Column(
@@ -173,34 +150,101 @@ class _Header extends StatelessWidget {
             style: const TextStyle(color: AppColors.slate),
           ),
           const SizedBox(height: 14),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              AvatarStack(members: family.members),
-              if (family.isOwner && pending > 0)
-                OutlinedButton.icon(
-                  onPressed: onRequests,
-                  icon: const Icon(Icons.person_add_alt_1_outlined),
-                  label: Text(
-                    pending == 1
-                        ? '1 request waiting'
-                        : '$pending requests '
-                              'waiting',
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: AppColors.cyan),
-                    shape: const StadiumBorder(),
-                    textStyle: Theme.of(context).textTheme.labelLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-            ],
-          ),
+          AvatarStack(members: family.members),
         ],
+      ),
+    );
+  }
+}
+
+/// The family's shortcuts, right under its summary so they never move down
+/// as the family grows: Invite and Requests for the owner, Sharing for
+/// everyone in it.
+class _Actions extends StatelessWidget {
+  const new({required this.family, required this.canShare});
+
+  final Family family;
+  final bool canShare;
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = family.pendingRequestCount;
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        if (family.isOwner && !family.isFull)
+          _ActionChip(
+            icon: Icons.person_add_alt_1_rounded,
+            label: 'Invite',
+            onTap: () => unawaited(context.push(AppRoutes.familyInvite)),
+          ),
+        if (family.isOwner)
+          _ActionChip(
+            icon: Icons.inbox_rounded,
+            label: 'Requests',
+            count: pending,
+            onTap: () => unawaited(context.push(AppRoutes.familyRequests)),
+          ),
+        if (canShare)
+          _ActionChip(
+            icon: Icons.tune_rounded,
+            label: 'Sharing',
+            onTap: () => unawaited(context.push(AppRoutes.familySharing)),
+          ),
+      ],
+    );
+  }
+}
+
+class _ActionChip extends StatelessWidget {
+  const new({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.count = 0,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final highlighted = count > 0;
+    return Semantics(
+      button: true,
+      label: count == 0 ? label : '$label, $count waiting',
+      excludeSemantics: true,
+      child: OutlinedButton.icon(
+        onPressed: onTap,
+        icon: Icon(icon, size: 20),
+        label: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label),
+            if (highlighted) ...[
+              const SizedBox(width: 8),
+              Badge(
+                backgroundColor: AppColors.coral,
+                label: Text(count > 99 ? '99+' : '$count'),
+              ),
+            ],
+          ],
+        ),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.white,
+          backgroundColor: AppColors.navy900.withValues(alpha: 0.85),
+          minimumSize: const Size(48, 48),
+          side: BorderSide(
+            color: highlighted
+                ? AppColors.coral
+                : AppColors.cyan.withValues(alpha: 0.6),
+          ),
+          shape: const StadiumBorder(),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
       ),
     );
   }

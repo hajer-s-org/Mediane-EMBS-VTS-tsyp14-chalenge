@@ -347,7 +347,7 @@ void main() {
       await pumpCabinGuard(tester, backend: backend);
       await openFamilyTab(tester);
 
-      await tap(tester, find.text('2 requests waiting'));
+      await tap(tester, find.text('Requests'));
       expect(find.text('Requested 12 min ago'), findsOneWidget);
       expect(find.text('Expires in 6 days'), findsOneWidget);
 
@@ -406,7 +406,7 @@ void main() {
       });
       await pumpCabinGuard(tester, backend: backend);
       await openFamilyTab(tester);
-      expect(find.text('Invite member'), findsNothing);
+      expect(find.text('Invite'), findsNothing);
 
       await tap(tester, find.text('What I share'));
       final save = find.widgetWithText(InkWell, 'Save preferences');

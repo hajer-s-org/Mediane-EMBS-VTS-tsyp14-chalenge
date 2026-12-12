@@ -45,6 +45,23 @@ for: `startup`, `auth`, `account_activation`, `password_recovery`, `driver_profi
 | Car | Car status, BLE pairing, Wi-Fi network setup |
 | Account | Profile and details, contacts, photo, security (sessions, authenticator, recovery codes), notifications and preferences |
 
+## Sign-in layout (Repository)
+
+The sign-in screen centers its brand header, form panel and security footer as one group within
+the safe viewport. It scrolls when the keyboard or larger text reduces the available space. The
+password field shows an “Enter your password” placeholder and retains its visibility toggle.
+
+## Navigation rules
+
+| Rule | Implementation |
+| --- | --- |
+| One Back rule | `context.popOrGo(parent)` (`back_navigation.dart`) returns to the previous screen, or to the logical parent when the screen was opened from a link: Car → Profile, member → Family, event → History |
+| Unsaved changes | Family sharing and notification settings wrap their form in `UnsavedChangesGuard`. The toolbar Back and the system Back gesture both ask “Save changes / Discard / Keep editing”. The Save button is pinned above the keyboard (`ContentPage.bottomBar`) |
+| Home status card | With monitoring, the driver card opens My car and names the action (“Review monitoring”, “View connection”, “Finish car setup”); the header avatar opens Profile |
+| Family shortcuts | Invite · Requests (count) · Sharing sit under the family summary; the Family tab shows a badge for waiting join requests |
+| Mandatory update | “Download update” opens `/mobile-download` on the site that serves the terms; “I’ve updated — check again” retries start-up; “Get help” opens the support URL |
+| Profile | Help & support, privacy policy and terms (bootstrap URLs) open in the browser; the app version is shown; Sign out asks for confirmation |
+
 ## Data refresh
 
 The app polls the API while it is open. Since 1.3.0, Firebase Cloud Messaging tells it about new

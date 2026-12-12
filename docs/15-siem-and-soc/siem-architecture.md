@@ -85,8 +85,9 @@ codes and file names in `request.uri` (see [caddy-security-logs.md](caddy-securi
 - The SOC VM runs on a workstation hypervisor. When it is off, the agent buffers (client buffer,
   5,000 events at 500 EPS) and reconnects every 60 s; events beyond the buffer are lost. No
   high-availability manager exists.
-- Wazuh manager reception of the production campaign events is **not yet confirmed by an artifact**
-  (see [siem-validation-report.md](siem-validation-report.md)).
+- Wazuh manager reception of the production campaign events is confirmed by the SOC evidence export
+  of 2026-12-06 for the 11 API events; Caddy 401 lines were received but cannot be tied to a request
+  (see [siem-validation-report.md](siem-validation-report.md#manager-reception-2026-12-06)).
 - Only the API and Caddy are instrumented. The Vercel frontend, Supabase, the AI dashboard on the
   developer laptop and the ESP32 boards send nothing to Wazuh.
 

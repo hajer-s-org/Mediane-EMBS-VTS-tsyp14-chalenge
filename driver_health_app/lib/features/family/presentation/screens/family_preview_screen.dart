@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
 import 'package:driver_health_app/core/presentation/widgets/gradient_button.dart';
@@ -35,8 +36,7 @@ class _FamilyPreviewScreenState extends ConsumerState<FamilyPreviewScreen> {
 
   String? get _code => FamilyCode.extract(widget.code);
 
-  void _close() =>
-      context.canPop() ? context.pop() : context.go(AppRoutes.family);
+  void _close() => context.popOrGo(AppRoutes.family);
 
   Future<void> _request(String code) async {
     setState(() {

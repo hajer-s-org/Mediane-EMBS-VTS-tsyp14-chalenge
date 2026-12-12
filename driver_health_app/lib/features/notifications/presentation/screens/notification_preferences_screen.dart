@@ -1,17 +1,18 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
 import 'package:driver_health_app/core/presentation/widgets/gradient_button.dart';
 import 'package:driver_health_app/core/presentation/widgets/inline_message.dart';
 import 'package:driver_health_app/core/presentation/widgets/surface_card.dart';
+import 'package:driver_health_app/core/presentation/widgets/unsaved_changes_guard.dart';
 import 'package:driver_health_app/core/theme/app_colors.dart';
 import 'package:driver_health_app/features/notifications/application/notifications_controller.dart';
 import 'package:driver_health_app/features/notifications/domain/app_notification.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 /// What the driver hears about. Emergencies and security cannot be muted;
 /// the screen says so instead of offering a switch that would not work.
@@ -27,40 +28,56 @@ class NotificationPreferencesScreen extends ConsumerStatefulWidget {
 
 class _NotificationPreferencesScreenState
     extends ConsumerState<NotificationPreferencesScreen> {
+  final _guard = GlobalKey<UnsavedChangesGuardState>();
   NotificationPreferences? _draft;
   bool _saving = false;
 
-  void _close() =>
-      context.canPop() ? context.pop() : context.go(AppRoutes.notifications);
+  void _close() => context.popOrGo(AppRoutes.notifications);
 
-  Future<void> _save(NotificationPreferences preferences) async {
+  /// Saves [preferences]; returns whether they were saved.
+  Future<bool> _save(NotificationPreferences preferences) async {
     setState(() => _saving = true);
     final failure = await ref
         .read(notificationPreferencesProvider.notifier)
         .save(preferences);
-    if (!mounted) return;
+    if (!mounted) return failure == null;
     setState(() => _saving = false);
     final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
     if (failure != null) {
       messenger.showSnackBar(SnackBar(content: Text(failure.message)));
-      return;
+      return false;
     }
     setState(() => _draft = null);
     messenger.showSnackBar(
       const SnackBar(content: Text('Notification settings saved.')),
     );
+    return true;
   }
 
   @override
   Widget build(BuildContext context) {
     final saved = ref.watch(notificationPreferencesProvider);
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: ContentPage(
+    final value = saved.value;
+    final draft = _draft ?? value;
+    final changed = value != null && draft != value;
+    return UnsavedChangesGuard(
+      key: _guard,
+      dirty: changed && !_saving,
+      onSave: () => _save(draft!),
+      onLeave: _close,
+      child: ContentPage(
         title: 'Notification settings',
         entranceKey: saved.hasValue,
         subtitle: 'Choose what reaches your notification center.',
-        onBack: _close,
+        onBack: () => unawaited(_guard.currentState?.leave()),
+        bottomBar: value == null
+            ? null
+            : GradientButton(
+                key: NotificationPreferencesScreen.saveKey,
+                label: 'Save settings',
+                loading: _saving,
+                onPressed: changed ? () => unawaited(_save(draft!)) : null,
+              ),
         children: switch (saved) {
           AsyncData(:final value) => _content(value),
           AsyncError(:final error) => [
@@ -154,13 +171,6 @@ class _NotificationPreferencesScreenState
         message:
             'Push notifications are not available yet. Everything appears '
             'in the notification center.',
-      ),
-      const SizedBox(height: 20),
-      GradientButton(
-        key: NotificationPreferencesScreen.saveKey,
-        label: 'Save settings',
-        loading: _saving,
-        onPressed: draft != saved ? () => unawaited(_save(draft)) : null,
       ),
     ];
   }

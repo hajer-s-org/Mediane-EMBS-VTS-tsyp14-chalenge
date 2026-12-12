@@ -31,6 +31,8 @@ owner (`android/key.properties` is ignored by Git).
 ## Procedure
 
 1. Bump `version:` in `driver_health_app/pubspec.yaml` (the build number must grow).
+   For sign-in layout changes, check portrait and landscape layouts, keyboard scrolling, and the
+   empty password placeholder before packaging the APK.
 2. Build against the production API:
 
    ```bash

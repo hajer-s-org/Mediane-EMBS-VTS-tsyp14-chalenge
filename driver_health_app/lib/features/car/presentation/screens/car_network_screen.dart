@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/presentation/widgets/cabinguard_text_field.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
 import 'package:driver_health_app/core/presentation/widgets/gradient_button.dart';
@@ -12,7 +14,6 @@ import 'package:driver_health_app/features/car/presentation/widgets/pairing_widg
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 /// How the car reaches the server: WiFi or GSM (one of them).
 class CarNetworkScreen extends ConsumerStatefulWidget {
@@ -90,7 +91,7 @@ class _CarNetworkScreenState extends ConsumerState<CarNetworkScreen> {
       subtitle:
           'The car uses one network to reach the CabinGuard server: '
           'WiFi or a GSM SIM card. The car must be stopped to change it.',
-      onBack: () => context.pop(),
+      onBack: () => context.popOrGo(AppRoutes.car),
       children: [
         if (widget.setup) ...[
           const SetupSteps(current: 2),

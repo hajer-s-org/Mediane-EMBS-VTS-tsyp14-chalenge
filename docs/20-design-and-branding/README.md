@@ -77,6 +77,10 @@ Typography, bundled in the app (SIL Open Font License, nothing fetched at run ti
 | Codes to copy or type (recovery codes, authenticator keys) | Atkinson Hyperlegible Mono | — |
 | Large titles of non-critical screens, greetings | Instrument Serif Italic | Never for alerts, instructions or SOS |
 
+The sign-in layout centers the brand, form and security footer as a group, with scrolling when
+space is limited. Both sign-in fields have a visible label and placeholder; the password placeholder
+reads “Enter your password”. Other authentication panels retain their existing lower placement.
+
 ## Web console
 
 Fonts Geist, Geist Mono and Manrope (`next/font`), Tailwind CSS 4 and shared components in

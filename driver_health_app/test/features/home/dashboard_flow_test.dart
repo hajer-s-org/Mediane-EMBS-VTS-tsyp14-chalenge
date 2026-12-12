@@ -1,6 +1,7 @@
 import 'package:driver_health_app/core/storage/storage_providers.dart';
 import 'package:driver_health_app/features/auth/presentation/screens/login_screen.dart';
 import 'package:driver_health_app/features/car/presentation/widgets/setup_widgets.dart';
+import 'package:driver_health_app/features/home/presentation/screens/home_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -161,6 +162,13 @@ void main() {
     expect(find.text('Your cabin unit is waiting'), findsNothing);
     expect(find.byKey(ConnectCarReminder.reminderKey), findsOneWidget);
     expect(find.text('Car to connect'), findsOneWidget);
+    // The status card leads to the car, and says so.
+    expect(find.text('Finish car setup'), findsOneWidget);
+    await tapVisible(tester, find.byKey(HomeScreen.driverCardKey));
+    expect(find.text('My car'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(HomeScreen.driverCardKey), findsOneWidget);
 
     await tapVisible(tester, find.byKey(ConnectCarReminder.reminderKey));
     expect(find.text('My car'), findsOneWidget);
@@ -220,7 +228,7 @@ void main() {
 
     await tapVisible(tester, find.text('Review'));
     expect(find.text('My family'), findsOneWidget);
-    expect(find.text('2 requests waiting'), findsOneWidget);
+    expect(find.bySemanticsLabel('Requests, 2 waiting'), findsOneWidget);
   });
 
   testWidgets('shows a pending request while waiting for approval', (
@@ -254,6 +262,24 @@ void main() {
     expect(find.text('Try later.'), findsOneWidget);
     await tapVisible(tester, find.text('Try again'));
     expect(homeGreeting, findsOneWidget);
+  });
+
+  testWidgets('asks before signing out from the Profile tab', (tester) async {
+    await pumpCabinGuard(tester, backend: backend);
+    await signIn(tester);
+
+    await tapVisible(tester, find.text('Profile'));
+    await tapVisible(tester, find.text('Sign out'));
+    expect(find.text('Sign out?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign out?'), findsNothing);
+    expect(find.text('Personal details'), findsOneWidget);
+
+    await tapVisible(tester, find.text('Sign out'));
+    await tester.tap(find.widgetWithText(TextButton, 'Sign out'));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome back'), findsOneWidget);
   });
 
   testWidgets('edits personal details from the Profile tab', (tester) async {
