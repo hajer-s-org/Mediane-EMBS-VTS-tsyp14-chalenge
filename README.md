@@ -319,6 +319,49 @@ Evidence: [test inventory](docs/16-testing-and-validation/README.md),
 
 ## Deployment
 
+### Production topology
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    WEB["Admin web<br/>Next.js · Vercel"]
+    MOB["Mobile app<br/>Flutter"]
+    IOT["IoT devices<br/>cabin unit · ESP32 robot car"]
+  end
+
+  subgraph VPS["Production VPS · 2 vCPU · 4 GB RAM · Ubuntu 24.04"]
+    CADDY["Caddy reverse proxy<br/>TLS termination · sanitized access logs"]
+    API["NestJS backend<br/>IAM · business logic · device authentication"]
+    OBS["Observability<br/>Prometheus · Alertmanager · Loki · Alloy · Grafana"]
+    AGENT["Wazuh agent<br/>security events · access logs · FIM · SCA"]
+    CADDY --> API
+    API -.->|metrics and logs| OBS
+    API -.->|security.jsonl| AGENT
+    CADDY -.->|access.jsonl| AGENT
+  end
+
+  DB[("Supabase<br/>managed PostgreSQL<br/>TLS verify-full")]
+
+  subgraph SOC["Isolated SOC VM"]
+    MGR["Wazuh manager"]
+    IDX["Wazuh indexer"]
+    DASH["Wazuh dashboard"]
+    MGR --> IDX --> DASH
+  end
+
+  WEB -->|HTTPS / TLS| CADDY
+  MOB -->|HTTPS / TLS| CADDY
+  IOT -->|HTTPS / TLS · HMAC| CADDY
+  API -->|TLS| DB
+  AGENT -->|Tailscale| MGR
+```
+
+Only Caddy publishes ports (80 and 443). The API, the monitoring stack and the Wazuh agent run in
+hardened containers or on the host with no public port; Grafana is reached through an SSH tunnel and
+the SOC only through Tailscale.
+
+### Release paths
+
 | Target | How |
 | --- | --- |
 | **Website and console** | Vercel builds `frontend/apps/web` on every push; install and build commands are pinned in [`vercel.json`](frontend/apps/web/vercel.json) |
@@ -338,7 +381,58 @@ Step by step: [deployment runbook](docs/17-operations/deployment-runbook.md),
 | **Grafana** | Dashboards, reached only through an SSH tunnel |
 | **Wazuh** | The agent on the VPS sends API security events and Caddy access logs to a manager on a separate SOC VM over Tailscale, with custom detection rules |
 
-Details: [observability](docs/14-observability/README.md), [SIEM and SOC](docs/15-siem-and-soc/README.md).
+### Wazuh SIEM in detail
+
+**Log sources.** The API writes structured security events (`mediane.security/1` schema) to
+`/var/log/mediane/api/security.jsonl`; Caddy writes a second, sanitized access log (no query strings,
+invitation codes or storage object names) to `/var/log/mediane/caddy/access.jsonl`. Both streams carry
+the agent label `mediane_stream` (`api-security` or `caddy-access`). The agent belongs to the
+`mediane-prod` group, whose configuration is managed centrally on the manager.
+
+**Detection rules.** 56 custom Mediane rules (IDs 100000–120000, 8 of them correlation rules), with 74
+synthetic tests passing. Event severity maps to rule levels: `info` 3, `low` 5, `medium` 8, `high` 12,
+`critical` 14.
+
+| Rule | Level | Detects | Trigger |
+| --- | --- | --- | --- |
+| 100180 | 10 | Repeated authentication failures (MITRE T1110) | 5 failures in 60 s from one source IP |
+| 100181 | 12 | Repeated IoT replay attempts | 3 replays in 60 s for one device |
+| 100182 | 10 | Repeated MFA failures | 5 failures in 120 s for one account |
+| 100183 | 10 | Repeated IoT authentication failures | 10 failures in 60 s from one source IP |
+| 100184 | 10 | Repeated HTTP access denials | 10 denials in 300 s for one account |
+| 100185 | 10 | Repeated failed medical-data reads (IDOR pattern) | 5 failures in 300 s for one account |
+| 100186 | 10 | Repeated scanner paths (`/.env`, `/.git`, `/wp-login.php`…) | 4 requests in 60 s from one client |
+| 100187 | 10 | Repeated missing family invitation codes | 5 misses in 300 s from one client |
+
+**Endpoint security.** File integrity monitoring watches the deployment files (`Caddyfile`,
+`compose.prod.yaml`, `.env`), Docker secret files, SSH, sudoers, UFW, fail2ban, Docker and systemd
+configuration, in real time where it matters, with `report_changes="no"` so that alerts carry hashes and
+permissions but never secret contents. Security configuration assessment runs the CIS Ubuntu 24.04
+benchmark, and syscollector feeds vulnerability detection. Active Response is disabled by design
+([ADR-0012](docs/18-architecture-decisions/ADR-0012-active-response-disabled.md)).
+
+**Validation.** An end-to-end campaign on 2026-12-06 confirmed that the manager received every API
+event with its expected rule, including correlation rules 100180 and 100186.
+
+<p align="center">
+  <img src="docs/assets/readme/wazuh-agent.webp" alt="Wazuh agent overview for the production VPS" width="100%" /><br/>
+  <sub>Production VPS agent: inventory, events, MITRE ATT&amp;CK tactics, compliance, vulnerability detection and CIS assessment.</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/readme/wazuh-detections.webp" alt="Wazuh detections by domain" /></td>
+    <td width="50%"><img src="docs/assets/readme/wazuh-alerts.webp" alt="Wazuh top rules and priority alert queue" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Detections by domain: identity, IoT authentication and replay, API and Caddy, medical privacy.</sub></td>
+    <td align="center"><sub>Detection domains, top rules and the priority alert queue (level 8 and above) from the 2026-12-06 campaign.</sub></td>
+  </tr>
+</table>
+
+Details: [observability](docs/14-observability/README.md), [SIEM and SOC](docs/15-siem-and-soc/README.md),
+[detection engineering](docs/15-siem-and-soc/detection-engineering.md),
+[endpoint security](docs/15-siem-and-soc/endpoint-security.md).
 
 ## Documentation
 
@@ -366,9 +460,7 @@ Start at **[docs/README.md](docs/README.md)**.
 
 - [ ] Live sensor acquisition in a real cabin, then clinical-grade validation of the models
 - [ ] Authenticated vehicle bus (AUTOSAR SecOC) and secure boot on the boards
-- [ ] Mandatory MFA for administrators and protected `main` branch
 - [ ] Automated off-host backups and a high-availability SOC
-- [ ] Enforce the security gate (`SECURITY_GATE_MODE=enforce`)
 
 Tracked with owners in the [risk register](docs/10-cybersecurity/risk-register.md).
 
@@ -384,8 +476,7 @@ of `docs/` that covers the code you change and update it in the same pull reques
 [@mehdi-lakhzouri](https://github.com/mehdi-lakhzouri), [@hejerayadi](https://github.com/hejerayadi)
 and [@AbdessettarBenHassen](https://github.com/AbdessettarBenHassen).
 
-**License.** No open-source license has been granted yet: all rights are reserved by the authors.
-Contact the team before reusing the code. Third-party datasets keep their own licenses and are not
-redistributed here.
+**License.** Released under the [MIT License](LICENSE). Third-party datasets keep their own licenses
+and are not redistributed here.
 
 <div align="center"><sub>IEEE EMBS · IEEE VTS · TSYP14 CabinGuard-ADI challenge</sub></div>
