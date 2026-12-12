@@ -1,0 +1,4 @@
+# Files served publicly on https://<api-domain>/media/. Copied to the VPS by
+# hand; only this file is tracked.
+*
+!.gitignore

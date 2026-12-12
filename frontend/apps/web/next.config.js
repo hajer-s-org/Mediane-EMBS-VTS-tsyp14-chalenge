@@ -102,14 +102,21 @@ export default function nextConfig(phase) {
       agentUpgrade: "security",
     },
     async rewrites() {
+      if (!proxyTarget) return [];
+      // The demo film, served by the VPS (see watch-video.tsx).
+      const media = {
+        source: "/media/:path*",
+        destination: `${proxyTarget}/media/:path*`,
+      };
       return sameOriginApi
         ? [
             {
               source: "/api/v1/:path*",
               destination: `${proxyTarget}/api/v1/:path*`,
             },
+            media,
           ]
-        : [];
+        : [media];
     },
     async headers() {
       // Let NestJS own API headers, including its file content/security headers.

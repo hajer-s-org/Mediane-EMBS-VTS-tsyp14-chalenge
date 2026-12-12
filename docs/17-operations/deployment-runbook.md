@@ -117,6 +117,19 @@ Both variables are build-time; redeploy after changing them. Previews must use a
 never allow every `*.vercel.app` origin on the production API. After a console URL change, update the
 backend `FRONTEND_URL`, `MOBILE_LINK_URL` and `CORS_ORIGINS`, then recreate the API.
 
+### Demo film
+
+"Watch demo" on the landing page plays `/media/mediane-demo.mp4`. The console forwards `/media/` to
+the VPS, where Caddy serves `deploy/media/` (read-only mount, no listing). The film is public and not
+in Git. To replace it, encode a web copy (H.264 720p, AAC, `-movflags +faststart`) and copy it over:
+
+```bash
+scp mediane-demo.mp4 <user>@<vps>:/opt/mediane/deploy/media/
+```
+
+A first deployment of this route recreates the Caddy container. Browsers may keep the old film for a
+day (`Cache-Control: max-age=86400`).
+
 ## Clients
 
 - **Cabin gateway (Python)**: `python -m gateway.configure --api https://<api-domain>/api/v1 --serial <serial>`

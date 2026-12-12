@@ -33,6 +33,7 @@ services:
       API_DOMAIN: ${API_DOMAIN:?}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./media:/srv/media:ro # public files served on /media/ (not in Git)
       - caddy-data:/data # certificates and ACME account: keep across deploys
       - caddy-config:/config
     networks: [edge]
