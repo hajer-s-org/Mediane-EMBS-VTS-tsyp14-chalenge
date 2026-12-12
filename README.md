@@ -1,95 +1,391 @@
-# Mediane (CabinGuard)
+<div align="center">
 
-Mediane is a driver-safety platform built for the IEEE EMBS/VTS **TSYP14 CabinGuard-ADI** challenge.
-It detects acute medical events in a driver (cardiac, seizure, stroke), gives the driver a short window
-to answer, alerts emergency contacts and family with a minimal message, and brings a robot car to a
-safe stop.
+<img src="docs/assets/readme/logo.png" alt="Mediane" width="420" />
 
-| Part | Status |
+### In-cabin detection of driver medical emergencies, with a secure and fail-safe vehicle response
+
+Built for the **IEEE EMBS / VTS TSYP14 CabinGuard-ADI** technical challenge
+
+[![CI](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/ci.yml)
+[![Security](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/security.yml)
+[![Containers](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/containers.yml/badge.svg?branch=main)](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/containers.yml)
+[![DAST](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/dast.yml/badge.svg?branch=main)](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/dast.yml)
+
+[**Website**](https://mediane-yb3b-eight.vercel.app/) ·
+[**Demo film**](https://mediane-yb3b-eight.vercel.app/media/mediane-demo.mp4) ·
+[**Android app**](https://mediane-yb3b-eight.vercel.app/mobile-download) ·
+[**Documentation**](docs/README.md) ·
+[**Security report**](docs/CYBERSECURITY.md)
+
+</div>
+
+---
+
+## Contents
+
+- [Project overview](#project-overview)
+- [Demo and screenshots](#demo-and-screenshots)
+- [Key features](#key-features)
+- [Project status](#project-status)
+- [System architecture](#system-architecture)
+- [Technology stack](#technology-stack)
+- [Repository structure](#repository-structure)
+- [Getting started](#getting-started)
+- [AI dashboard setup](#ai-dashboard-setup)
+- [DevSecOps pipeline](#devsecops-pipeline)
+- [Security and privacy](#security-and-privacy)
+- [Testing and validation](#testing-and-validation)
+- [Deployment](#deployment)
+- [Observability and SOC](#observability-and-soc)
+- [Documentation](#documentation)
+- [Roadmap and limitations](#roadmap-and-limitations)
+- [Contributing, team and license](#contributing-team-and-license)
+
+## Project overview
+
+A driver who suddenly loses the capacity to drive, through a seizure, a cardiac arrhythmia or arrest,
+or a stroke, endangers themselves and everyone around them. The CabinGuard-ADI challenge asks for an
+in-cabin system that recognises such a deterioration **early and with few false alarms**, and links
+that decision to a **secure, minimum-risk vehicle response** and a **privacy-preserving emergency
+message**.
+
+Mediane answers it end to end:
+
+1. A **cabin unit** runs research models on cardiac, movement and face/voice signals.
+2. On a detection, the **backend** opens an incident, and the **driver app** gives the driver a short
+   window to answer ("I'm fine" or "Get help").
+3. Without an answer, **emergency contacts** receive a minimal SMS and e-mail, and the **family** is
+   notified in the app.
+4. A **robot car prototype** pulls over to the roadside and stops safely.
+
+| Intended users | What they get |
 | --- | --- |
-| Backend API (NestJS, PostgreSQL) | Production, on a VPS with Supabase |
-| Web console (Next.js) | Production, on Vercel |
-| Driver app (Flutter, Android) | Released, version 1.2.0 |
-| Cabin unit (Python, four research models) | Laptop demonstration on replayed public datasets |
-| Robot car (two ESP32) | Bench prototype |
-| Observability and SIEM (Prometheus, Loki, Wazuh) | Production; SOC on a separate VM over Tailscale |
+| **Drivers** | Monitoring status, incident countdown, SOS button, event history, car pairing |
+| **Families** | A private family group, live safety status, alerts when an incident opens |
+| **Emergency contacts** | A short SMS and e-mail with only what they need to act |
+| **Administrators and fleet operators** | A web console for drivers, cabin units, incidents and security |
 
-> The detection models are research models. Their accuracy on real drivers is not established, and
-> detections from the replay dashboard can never open an emergency incident. No certification or
-> regulatory compliance is claimed. See [project status](docs/01-project/README.md#honest-status).
+## Demo and screenshots
 
-## Documentation
+> 🎬 **[Watch the 3-minute demo film](https://mediane-yb3b-eight.vercel.app/media/mediane-demo.mp4)**, or press
+> **Watch demo** on the [website](https://mediane-yb3b-eight.vercel.app/).
 
-Start at **[docs/README.md](docs/README.md)**. Key entry points:
+### Web platform
 
-- [Project overview](docs/01-project/README.md) and [architecture](docs/02-architecture/README.md)
-- [API reference](docs/03-backend/api-reference.md) and [data dictionary](docs/04-database/data-dictionary.md) (generated)
-- [Threat model](docs/10-cybersecurity/threat-model.md), [risk register](docs/10-cybersecurity/risk-register.md), [privacy](docs/11-privacy-and-compliance/README.md)
-- [Deployment runbook](docs/17-operations/deployment-runbook.md)
-- [Challenge evidence matrix](docs/19-project-assurance/challenge-evidence-matrix.md)
+<p align="center">
+  <img src="docs/assets/readme/web-landing.webp" alt="Mediane website, hero section" width="100%" />
+</p>
 
-## Repository layout
+<p align="center">
+  <img src="docs/assets/readme/web-mfa.webp" alt="Console: authenticator (TOTP) setup" width="80%" /><br/>
+  <sub>Console multi-factor authentication setup (QR code and secret blurred).</sub>
+</p>
+
+### AI dashboard (cabin unit)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/readme/ai-dashboard-normal.webp" alt="AI dashboard, normal driving" /></td>
+    <td width="50%"><img src="docs/assets/readme/ai-dashboard-alarm.webp" alt="AI dashboard, convulsive seizure detected" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Normal driving: every model below its threshold.</sub></td>
+    <td align="center"><sub>Convulsive seizure detected, with per-stage latencies.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/assets/readme/ai-dashboard-signals.webp" alt="Live signals, features and detection thresholds" /></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub>Live ECG, PPG, accelerometer and face landmarks, the features computed from them, and each model against its rule.</sub></td>
+  </tr>
+</table>
+
+### Driver app and robot car
+
+<table>
+  <tr>
+    <td align="center" width="22%"><img src="docs/assets/readme/mobile-home.webp" alt="Driver app home" width="200" /><br/><sub>Home and SOS</sub></td>
+    <td align="center" width="22%"><img src="docs/assets/readme/mobile-family.webp" alt="Driver app family" width="200" /><br/><sub>Family</sub></td>
+    <td align="center" width="56%"><img src="docs/assets/readme/robot-car.webp" alt="Robot car prototype" /><br/><sub>Robot car: roadside check and pull-over</sub></td>
+  </tr>
+</table>
+
+## Key features
+
+| | Feature | How it works |
+| --- | --- | --- |
+| 🫀 | **Medical-event detection** | Cardiac (VT, VF, asystole, extreme bradycardia) with LightGBM on steering-wheel ECG and PPG; seizure and its type from accelerometer and heart rate; stroke from face landmarks and voice. An explainable "Why this alert?" panel describes each alarm. |
+| ⏱️ | **Driver response** | The app shows a countdown: the driver confirms they are fine or asks for help. Silence escalates. An SOS button raises an emergency at any time. |
+| 🚨 | **Emergency alerts** | Contacts get SMS (TextBee) and e-mail with a minimal message; families get Firebase push and in-app alerts. Every step is audited. |
+| 👨‍👩‍👧 | **Family monitoring** | Invite codes, join requests, sharing preferences and a live safety summary for each member. |
+| 🚗 | **Safe-stop prototype** | Two ESP32 boards: a sensor and gateway ECU and a drive ECU with ultrasonic and IR sensing, pull-over, and fail-safes on lost links. |
+| 🛡️ | **Security by design** | Signed device requests, rotating sessions, TOTP MFA, signed container images, SIEM detection. |
+
+## Project status
+
+Production services, released apps, research models and prototypes are kept clearly apart:
+
+| Component | Status | Notes |
+| --- | --- | --- |
+| Backend API (NestJS) | 🟢 **Production** | VPS, Docker Compose behind Caddy, PostgreSQL on Supabase |
+| Web console and website (Next.js) | 🟢 **Production** | Vercel |
+| Driver app (Flutter, Android) | 🟢 **Released**: 1.4.0 | Signed APK with its SHA-256 on the [download page](https://mediane-yb3b-eight.vercel.app/mobile-download) |
+| Observability and SIEM | 🟢 **Production** | Prometheus, Loki, Grafana on the VPS; Wazuh manager on a separate SOC VM |
+| Cabin unit and AI models (Python) | 🟡 **Research models** | Laptop demonstration that replays public datasets; accuracy on real drivers **not established** |
+| Robot car (two ESP32) | 🟠 **Bench prototype** | ESP-NOW link between the boards; not a vehicle integration |
+
+> [!IMPORTANT]
+> Detections from the replay dashboard are stored as `REPLAY` and, by default, never open an
+> emergency incident. For the TSYP14 challenge, production runs with a demonstration switch
+> (`SAFETY_DEMO_REPLAY_ACTIONABLE`) that lets a replay open a real incident for consenting
+> participants; it is marked `demoReplay` in the audit trail and is turned off after the challenge.
+> No medical certification or regulatory compliance is claimed. See the
+> [honest status](docs/01-project/README.md#honest-status).
+
+## System architecture
+
+```mermaid
+flowchart LR
+  ADMIN([Administrator]) -->|browser| CONSOLE
+  DRIVER([Driver]) -->|Android app| APP
+  FAMILY([Family]) -->|app, e-mail| APP
+  CONTACTS([Emergency contacts]) -.->|SMS| SMS[TextBee]
+
+  subgraph Edge["In the car (demonstration)"]
+    CABIN["Cabin unit<br/>Python · 4 AI models"]
+    CAR["Robot car<br/>2 × ESP32"]
+  end
+
+  subgraph Cloud["Mediane platform"]
+    CONSOLE["Web console<br/>Next.js · Vercel"]
+    API["Backend API<br/>NestJS · VPS"]
+    DB[("PostgreSQL<br/>Supabase")]
+    OBS["Observability<br/>Prometheus · Loki · Grafana"]
+  end
+
+  APP["Driver app<br/>Flutter"]
+  SOC["SOC<br/>Wazuh manager VM"]
+
+  CONSOLE -->|same-origin /api/v1 rewrite| API
+  APP -->|HTTPS, Bearer token| API
+  CABIN -->|HTTPS, HMAC unit key| API
+  CAR -->|HTTPS, HMAC car key| API
+  CABIN -->|USB serial| CAR
+  API --> DB
+  API --> SMS
+  API -->|SMTP| MAIL[E-mail]
+  API -->|FCM| APP
+  API --> OBS
+  API -.->|Wazuh agent over Tailscale| SOC
+```
+
+Details: [architecture](docs/02-architecture/README.md), [IoT and vehicle](docs/07-iot-and-vehicle/README.md),
+[business workflows](docs/09-business-workflows/README.md).
+
+## Technology stack
+
+| Component | Technologies |
+| --- | --- |
+| **Backend** | ![NestJS](https://img.shields.io/badge/NestJS_11-E0234E?logo=nestjs&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white) ![Prisma](https://img.shields.io/badge/Prisma_7-2D3748?logo=prisma&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white) ![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white) |
+| **Web** | ![Next.js](https://img.shields.io/badge/Next.js_16-000000?logo=nextdotjs&logoColor=white) ![React](https://img.shields.io/badge/React_19-61DAFB?logo=react&logoColor=black) ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4?logo=tailwindcss&logoColor=white) ![pnpm](https://img.shields.io/badge/pnpm-F69220?logo=pnpm&logoColor=white) ![Turborepo](https://img.shields.io/badge/Turborepo-EF4444?logo=turborepo&logoColor=white) ![Vercel](https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white) |
+| **Mobile** | ![Flutter](https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white) ![Dart](https://img.shields.io/badge/Dart-0175C2?logo=dart&logoColor=white) ![Riverpod](https://img.shields.io/badge/Riverpod-00B4AB) ![Firebase](https://img.shields.io/badge/Firebase_Messaging-FFCA28?logo=firebase&logoColor=black) ![Android](https://img.shields.io/badge/Android-34A853?logo=android&logoColor=white) |
+| **AI and cabin unit** | ![Python](https://img.shields.io/badge/Python_3.12-3776AB?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white) ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white) ![LightGBM](https://img.shields.io/badge/LightGBM-02569B) ![NumPy](https://img.shields.io/badge/NumPy-013243?logo=numpy&logoColor=white) |
+| **Embedded** | ![Espressif](https://img.shields.io/badge/ESP32-E7352C?logo=espressif&logoColor=white) ![Arduino](https://img.shields.io/badge/Arduino-00878F?logo=arduino&logoColor=white) ESP-NOW |
+| **Infrastructure** | ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white) ![Caddy](https://img.shields.io/badge/Caddy-1F88C0?logo=caddy&logoColor=white) ![Ubuntu](https://img.shields.io/badge/Ubuntu-E95420?logo=ubuntu&logoColor=white) ![Tailscale](https://img.shields.io/badge/Tailscale-242424?logo=tailscale&logoColor=white) |
+| **Observability and SOC** | ![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?logo=prometheus&logoColor=white) ![Grafana](https://img.shields.io/badge/Grafana-F46800?logo=grafana&logoColor=white) ![Loki](https://img.shields.io/badge/Loki-F46800?logo=grafana&logoColor=white) ![Wazuh](https://img.shields.io/badge/Wazuh-3595F9) |
+| **DevSecOps** | ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?logo=githubactions&logoColor=white) ![CodeQL](https://img.shields.io/badge/CodeQL-2F363D?logo=github&logoColor=white) ![Semgrep](https://img.shields.io/badge/Semgrep-2D3C4F?logo=semgrep&logoColor=white) ![Trivy](https://img.shields.io/badge/Trivy-1904DA?logo=aqua&logoColor=white) ![Gitleaks](https://img.shields.io/badge/Gitleaks-DD3A0A) ![OWASP ZAP](https://img.shields.io/badge/OWASP_ZAP-00549E?logo=owasp&logoColor=white) ![Sigstore](https://img.shields.io/badge/Sigstore_cosign-2E2E2E?logo=sigstore&logoColor=white) |
+
+## Repository structure
 
 ```text
-backend/               NestJS API, Prisma schema and migrations, CLI, tests
-frontend/              pnpm + Turborepo workspace: apps/web (console) and shared packages
-driver_health_app/     Flutter driver app
-AI module/             Cabin unit: replay dashboard, models, signed gateway
+backend/               NestJS API: Prisma schema and migrations, admin CLI, unit and e2e tests
+frontend/              pnpm + Turborepo workspace: apps/web (website and console) and shared packages
+driver_health_app/     Flutter driver app (Android)
+AI module/             Cabin unit: AI dashboard, models, explainability (XAI) and signed gateway
 firmware/              ESP32 sketches: sensor and gateway ECU, drive ECU, bench tests
 deploy/                Production Compose files, Caddy, deploy.sh, SIEM overlay, Wazuh rules
 observability/         Prometheus, Alertmanager, Loki, Alloy and Grafana configuration
-docker/                Local PostgreSQL, Redis, Mailpit and observability
-design/mobile-app/     Mobile mockups (the rest of design/ and marketing/ is local only)
-docs/                  Engineering documentation
+docker/                Local PostgreSQL, Redis, Mailpit and observability for development
+design/mobile-app/     Mobile app mockups
+docs/                  Engineering documentation (20 sections) and generated references
+.github/               CI, Security, Containers and DAST workflows, Dependabot
 ```
 
-## Run locally
+## Getting started
 
-Prerequisites: Node.js 24, pnpm 12.4.2 (through `corepack`), Docker with Compose, Flutter (Dart
-`^3.13.4`), Python 3.12 for the cabin unit.
+### Prerequisites
+
+| Tool | Version |
+| --- | --- |
+| Node.js | 24 |
+| pnpm | 12.4.2 (through `corepack`) |
+| Docker | with Compose |
+| Flutter | Dart `^3.13.4` |
+| Python | 3.12 (cabin unit) |
+
+### Install, configure and run
 
 ```bash
+# 1. Configuration: copy the examples, then replace every placeholder secret
 cp docker/.env.example docker/.env
-cp backend/.env.example backend/.env                      # replace every placeholder secret
+cp backend/.env.example backend/.env
 cp frontend/apps/web/.env.example frontend/apps/web/.env.local
 
+# 2. Local services: PostgreSQL, Redis, Mailpit
 docker compose --env-file docker/.env -f docker/compose.yaml up -d
 
-cd backend && npm ci && npm run prisma:migrate:deploy && npm run start:dev    # http://localhost:4000
-npm run cli -- admin:create                                                     # first administrator
+# 3. Backend API on http://localhost:4000
+cd backend && npm ci && npm run prisma:migrate:deploy && npm run start:dev
+npm run cli -- admin:create                    # first administrator
 
-cd frontend && corepack enable && pnpm install --frozen-lockfile && pnpm dev   # http://localhost:3000
+# 4. Website and console on http://localhost:3000
+cd frontend && corepack enable && pnpm install --frozen-lockfile && pnpm dev
 
+# 5. Driver app
 cd driver_health_app && flutter pub get && flutter run
 ```
 
-Secrets can be generated with
-`node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`; use separate values
-for `JWT_ACCESS_SECRET`, `TOKEN_HASH_SECRET` and `MFA_ENCRYPTION_KEY`, and keep `MFA_ENCRYPTION_KEY`
-stable. Details: [backend configuration](docs/03-backend/configuration.md),
-[cabin unit](docs/08-ai/README.md#run).
+Generate secrets with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
+Use separate values for `JWT_ACCESS_SECRET`, `TOKEN_HASH_SECRET` and `MFA_ENCRYPTION_KEY`, and keep
+`MFA_ENCRYPTION_KEY` stable. See [backend configuration](docs/03-backend/configuration.md).
 
-## How to run the dashboard
+## AI dashboard setup
 
-The cabin unit (the live detection dashboard: the four AI models, the "Why this alert?" panel, the
-signed gateway to the backend, driver selection and the robot-car link) is in
-`AI module/dashboard_ai_models/`. Its README takes a new computer from nothing to a running
-dashboard, including every file that is not in git (datasets, Python environment, XAI reference
-files, saved monitoring histories, gateway unit secrets and certificates):
-[AI module/dashboard_ai_models/README.md, "How to run the dashboard"](AI%20module/dashboard_ai_models/README.md#how-to-run-the-dashboard).
-Design, gateway rules and observability: [cabin unit](docs/08-ai/README.md).
+The cabin unit lives in [`AI module/dashboard_ai_models/`](AI%20module/dashboard_ai_models/): the four
+models, the "Why this alert?" panel, the signed gateway to the backend, driver selection and the
+robot-car link.
 
-## Tests
+- **Step-by-step guide** from a fresh computer to a running dashboard:
+  [How to run the dashboard](AI%20module/dashboard_ai_models/README.md#how-to-run-the-dashboard).
+- **Datasets** (not in Git, licensed): PhysioNet CinC 2015 and PTT volunteers (cardiac), the Open Seizure
+  Database (seizure), NeuroFace (stroke). Without them the dashboard falls back to clearly labelled
+  `SIMULATED` signals.
+- **Models** are allow-listed by hash in `models/manifest.json` and checked by the backend
+  ([model validation](docs/08-ai/model-validation.md), [cabin unit design](docs/08-ai/README.md)).
+
+## DevSecOps pipeline
+
+<p align="center">
+  <img src="docs/assets/readme/devsecops-pipeline.webp" alt="Mediane DevSecOps pipeline" width="100%" />
+</p>
+
+| Workflow | Runs on | What it does | Latest runs |
+| --- | --- | --- | --- |
+| **CI** | Every pull request and push to `main` | Backend lint, types, unit tests, build and PostgreSQL e2e; web lint, types, build and Playwright e2e; Flutter format, analyze and tests; observability config checks | [![CI](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/ci.yml) |
+| **Security** | Pull requests, `main`, weekly | Gitleaks, CodeQL, Semgrep, Trivy (dependencies and IaC), dependency and licence review, pre-commit hygiene; SARIF reports | [![Security](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/security.yml) |
+| **Containers** | Backend or frontend changes, daily re-scan | Builds backend, migrate and web images, scans them, publishes to GHCR with an SPDX SBOM and build provenance, signs them with cosign (keyless) | [![Containers](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/containers.yml/badge.svg?branch=main)](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/containers.yml) |
+| **DAST** | Nightly and on demand | OWASP ZAP against an isolated API and web stack with ephemeral secrets, driven by the OpenAPI spec | [![DAST](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/dast.yml/badge.svg?branch=main)](https://github.com/hajer-s-org/Mediane-EMBS-VTS-tsyp14-chalenge/actions/workflows/dast.yml) |
+
+`SECURITY_GATE_MODE` switches the scanners between audit and enforce. Details:
+[DevSecOps](docs/13-devsecops/README.md), [security scanning](docs/13-devsecops/security-scanning.md),
+[supply chain](docs/13-devsecops/supply-chain-security.md).
+
+## Security and privacy
+
+| Area | Controls |
+| --- | --- |
+| **Authentication** | Argon2id passwords, account lockout, rotating refresh tokens with reuse detection, channel binding (web and mobile), TOTP multi-factor authentication with recovery codes |
+| **API** | CSRF protection, strict cookies, input validation, 18 rate-limit policies, a production configuration guard, uniform errors, redacted logs |
+| **Devices** | Cabin units and cars sign each request with HMAC-SHA256 and a single-use nonce; unit secrets are encrypted at rest; the car has its own key; replies are signed; boards verify TLS |
+| **Data protection** | Minimal emergency messages, family sharing controlled by the driver, health data kept out of logs, signed file URLs |
+| **Platform** | Distroless non-root containers, images signed and pinned by digest, key-only SSH, fail2ban, UFW, structured security events sent to the SIEM |
+
+Full picture: [consolidated cybersecurity report](docs/CYBERSECURITY.md),
+[threat model](docs/10-cybersecurity/threat-model.md), [risk register](docs/10-cybersecurity/risk-register.md),
+[privacy and compliance](docs/11-privacy-and-compliance/README.md).
+
+> **Reporting a vulnerability:** do not open a public issue. Use **Security → Report a vulnerability**
+> on this repository, as described in [SECURITY.md](SECURITY.md).
+
+## Testing and validation
 
 ```bash
-cd backend && npm test && npm run test:e2e           # e2e needs TEST_DATABASE_URL
+cd backend && npm run lint && npm test && npm run test:e2e        # e2e needs TEST_DATABASE_URL
 cd frontend && pnpm lint && pnpm typecheck && pnpm build
-cd driver_health_app && flutter test
-cd "AI module/dashboard_ai_models" && python -m unittest discover -s tests -v   # cabin unit
+cd driver_health_app && dart format --set-exit-if-changed . && flutter analyze && flutter test
+cd "AI module/dashboard_ai_models" && python -m unittest discover -s tests -v
+node docs/tools/generate-reference.mjs --check                   # generated docs up to date
 ```
 
-See the [test inventory](docs/16-testing-and-validation/README.md).
+Evidence: [test inventory](docs/16-testing-and-validation/README.md),
+[SIEM detection testing](docs/16-testing-and-validation/siem-detection-testing.md),
+[security test report](docs/19-project-assurance/security-test-report.md),
+[challenge evidence matrix](docs/19-project-assurance/challenge-evidence-matrix.md).
 
-## Security
+> [!WARNING]
+> **Model limitations.** The detectors are research models trained and evaluated on public
+> recordings. Their accuracy on real drivers in real cars is not established, and the stored synthetic
+> baseline does not pass its quality gate. See [model validation](docs/08-ai/model-validation.md).
 
-Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+## Deployment
+
+| Target | How |
+| --- | --- |
+| **Website and console** | Vercel builds `frontend/apps/web` on every push; install and build commands are pinned in [`vercel.json`](frontend/apps/web/vercel.json) |
+| **Backend** | A merge to `main` publishes signed images to GHCR; on the VPS, `deploy/deploy.sh` applies Prisma migrations to Supabase and restarts the API behind Caddy, with images pinned by digest |
+| **Android app** | Signed APK published as a GitHub Release, with its SHA-256 on the download page |
+
+Step by step: [deployment runbook](docs/17-operations/deployment-runbook.md),
+[mobile release](docs/17-operations/mobile-release.md),
+[backup and recovery](docs/17-operations/backup-and-recovery.md).
+
+## Observability and SOC
+
+| Tool | Role |
+| --- | --- |
+| **Prometheus** and **Alertmanager** | API, host, database and uptime metrics; security alerts by e-mail |
+| **Loki** and **Alloy** | Container logs collected and searchable |
+| **Grafana** | Dashboards, reached only through an SSH tunnel |
+| **Wazuh** | The agent on the VPS sends API security events and Caddy access logs to a manager on a separate SOC VM over Tailscale, with custom detection rules |
+
+Details: [observability](docs/14-observability/README.md), [SIEM and SOC](docs/15-siem-and-soc/README.md).
+
+## Documentation
+
+Start at **[docs/README.md](docs/README.md)**.
+
+| Topic | Documents |
+| --- | --- |
+| Architecture | [Overview](docs/02-architecture/README.md), [decisions](docs/18-architecture-decisions) |
+| Backend | [API reference](docs/03-backend/api-reference.md), [authentication](docs/03-backend/authentication-and-authorization.md), [data dictionary](docs/04-database/data-dictionary.md) |
+| Security | [Cybersecurity report](docs/CYBERSECURITY.md), [threat model](docs/10-cybersecurity/threat-model.md), [controls matrix](docs/10-cybersecurity/security-controls-matrix.md) |
+| Operations | [Deployment runbook](docs/17-operations/deployment-runbook.md), [SIEM deployment](docs/17-operations/siem-deployment-and-rollback.md) |
+| Clients | [Web](docs/05-frontend/README.md), [mobile](docs/06-mobile/README.md), [IoT and vehicle](docs/07-iot-and-vehicle/README.md), [AI](docs/08-ai/README.md) |
+
+## Roadmap and limitations
+
+### Current limitations
+
+- Sensors are replayed from public datasets; live in-car acquisition is not implemented yet.
+- The three-ECU CAN design with SecOC from Phase 1 is not implemented; the robot car uses ESP-NOW, and
+  messages between the boards are integrity-checked, not cryptographically authenticated.
+- MFA is optional for administrators, `main` has no branch protection, there is no automated
+  off-host backup, and the platform runs on a single VPS and a single SOC VM.
+
+### Planned improvements
+
+- [ ] Live sensor acquisition in a real cabin, then clinical-grade validation of the models
+- [ ] Authenticated vehicle bus (AUTOSAR SecOC) and secure boot on the boards
+- [ ] Mandatory MFA for administrators and protected `main` branch
+- [ ] Automated off-host backups and a high-availability SOC
+- [ ] Enforce the security gate (`SECURITY_GATE_MODE=enforce`)
+
+Tracked with owners in the [risk register](docs/10-cybersecurity/risk-register.md).
+
+## Contributing, team and license
+
+**Contributing.** Branch from `main` and open a pull request; every check must pass. Read the section
+of `docs/` that covers the code you change and update it in the same pull request
+([code to documentation map](docs/reference/code-to-documentation-map.md)). Never commit secrets,
+`.env` files, licensed datasets or personal and medical data. The short rules are in
+[AGENTS.md](AGENTS.md).
+
+**Team.** Built for TSYP14 by the Mediane team, with contributions from
+[@mehdi-lakhzouri](https://github.com/mehdi-lakhzouri), [@hejerayadi](https://github.com/hejerayadi)
+and [@AbdessettarBenHassen](https://github.com/AbdessettarBenHassen).
+
+**License.** No open-source license has been granted yet: all rights are reserved by the authors.
+Contact the team before reusing the code. Third-party datasets keep their own licenses and are not
+redistributed here.
+
+<div align="center"><sub>IEEE EMBS · IEEE VTS · TSYP14 CabinGuard-ADI challenge</sub></div>
