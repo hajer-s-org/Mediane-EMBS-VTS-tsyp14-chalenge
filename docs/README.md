@@ -23,7 +23,7 @@ class (Observed, Repository, CI, Historical, Reported or Gap), explained in the
 | Jury or reviewer | [Project overview](01-project/README.md), [challenge evidence matrix](19-project-assurance/challenge-evidence-matrix.md), [security test report](19-project-assurance/security-test-report.md) |
 | New developer | [Architecture](02-architecture/README.md), [backend](03-backend/README.md), [code map](reference/code-to-documentation-map.md) |
 | Operator | [Deployment runbook](17-operations/deployment-runbook.md), [observability](14-observability/README.md), [SIEM troubleshooting](15-siem-and-soc/siem-troubleshooting.md) |
-| Security analyst | [Threat model](10-cybersecurity/threat-model.md), [risk register](10-cybersecurity/risk-register.md), [detection engineering](15-siem-and-soc/detection-engineering.md) |
+| Security analyst | [Consolidated cybersecurity report](CYBERSECURITY.md), [threat model](10-cybersecurity/threat-model.md), [risk register](10-cybersecurity/risk-register.md), [detection engineering](15-siem-and-soc/detection-engineering.md) |
 | Privacy reviewer | [Privacy and compliance](11-privacy-and-compliance/README.md), [privacy report](19-project-assurance/privacy-report.md) |
 
 ## Sections
