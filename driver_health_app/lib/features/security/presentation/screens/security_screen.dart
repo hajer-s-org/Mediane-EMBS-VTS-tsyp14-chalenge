@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/auth_panel_layout.dart';
 import 'package:driver_health_app/core/presentation/widgets/gradient_button.dart';
@@ -40,8 +41,7 @@ class SecurityScreen extends ConsumerWidget {
         true;
 
     return AuthPanelLayout(
-      onBack: () =>
-          context.canPop() ? context.pop() : context.go(AppRoutes.home),
+      onBack: () => context.popOrGo(AppRoutes.home),
       backgroundAlignment: const Alignment(0.2, -0.3),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

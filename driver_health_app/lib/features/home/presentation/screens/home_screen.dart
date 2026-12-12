@@ -35,6 +35,7 @@ class HomeScreen extends ConsumerWidget {
 
   static const greetingKey = Key('home.greeting');
   static const latestEventKey = Key('home.latestEvent');
+  static const driverCardKey = Key('home.driverCard');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -202,7 +203,7 @@ class HomeScreen extends ConsumerWidget {
         ),
       ),
       const SizedBox(height: 12),
-      _QuickAccess(withHistory: safetyFeatures),
+      const _QuickAccess(),
       if (dashboard.features.emergencyAlerts) ...[
         const SizedBox(height: 28),
         Center(
@@ -464,16 +465,37 @@ class _DriverCard extends StatelessWidget {
     return (Icons.directions_car_outlined, 'No cabin unit assigned yet');
   }
 
+  /// With monitoring, the card is about the car: it opens My car, and says
+  /// what the driver will find there. Without it, it opens the profile.
+  static String? _action(Dashboard dashboard) {
+    if (!dashboard.features.medicalEvents) return null;
+    final monitoring = dashboard.monitoring;
+    if (monitoring.deviceSetup == CarSetup.networkPending) {
+      return 'Finish car setup';
+    }
+    if (monitoring.deviceOnline && monitoring.runtimeStatus == 'READY') {
+      return 'View your car';
+    }
+    if (monitoring.deviceOnline) return 'Review monitoring';
+    if (monitoring.devicePaired) return 'View connection';
+    return 'Open My car';
+  }
+
   @override
   Widget build(BuildContext context) {
     final (status, statusColor) = _status(dashboard);
     final (detailIcon, detail) = _detail(dashboard);
+    final action = _action(dashboard);
     return Semantics(
       button: true,
       label: '${dashboard.fullName}, driver. $status. $detail.',
+      hint: action,
       excludeSemantics: true,
       child: SurfaceCard(
-        onTap: () => context.go(AppRoutes.profile),
+        key: HomeScreen.driverCardKey,
+        onTap: action == null
+            ? () => context.go(AppRoutes.profile)
+            : () => unawaited(context.push(AppRoutes.car)),
         child: Row(
           children: [
             ProfileAvatarView(
@@ -540,6 +562,18 @@ class _DriverCard extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (action != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      action,
+                      style: const TextStyle(
+                        color: AppColors.cyan,
+                        fontWeight: FontWeight.w700,
+                        decoration: TextDecoration.underline,
+                        decorationColor: AppColors.cyan,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -695,36 +729,27 @@ class _RecommendationCard extends StatelessWidget {
 }
 
 class _QuickAccess extends StatelessWidget {
-  const new({required this.withHistory});
-
-  /// Event history replaces Security (still in Profile) once events exist.
-  final bool withHistory;
+  const new();
 
   @override
   Widget build(BuildContext context) {
+    // History and Family have their own tabs; these have no other shortcut.
     final tiles = <Widget>[
-      if (withHistory)
-        _Tile(
-          icon: Icons.history_rounded,
-          label: 'Event history',
-          onTap: () => context.go(AppRoutes.history),
-        ),
+      _Tile(
+        icon: Icons.directions_car_filled_outlined,
+        label: 'My car',
+        onTap: () => unawaited(context.push(AppRoutes.car)),
+      ),
       _Tile(
         icon: Icons.contact_phone_outlined,
         label: 'Emergency contacts',
         onTap: () => unawaited(context.push(AppRoutes.editContacts)),
       ),
       _Tile(
-        icon: Icons.groups_rounded,
-        label: 'Family',
-        onTap: () => context.go(AppRoutes.family),
+        icon: Icons.shield_outlined,
+        label: 'Security',
+        onTap: () => unawaited(context.push(AppRoutes.security)),
       ),
-      if (!withHistory)
-        _Tile(
-          icon: Icons.shield_outlined,
-          label: 'Security',
-          onTap: () => unawaited(context.push(AppRoutes.security)),
-        ),
     ];
     // Three across on phones; stacked when text is scaled up a lot.
     if (MediaQuery.textScalerOf(context).scale(1) > 1.6) {

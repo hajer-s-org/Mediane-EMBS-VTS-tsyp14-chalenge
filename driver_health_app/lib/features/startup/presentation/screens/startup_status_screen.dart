@@ -11,9 +11,12 @@ import 'package:driver_health_app/features/startup/presentation/controllers/star
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class StartupStatusScreen extends ConsumerWidget {
   const new({required this.destination, super.key});
+
+  static const downloadKey = Key('startup.downloadUpdate');
 
   final StartupDestination destination;
 
@@ -21,6 +24,20 @@ class StartupStatusScreen extends ConsumerWidget {
     final retry = ref.read(startupControllerProvider.notifier).retry();
     context.go('/');
     await retry;
+  }
+
+  /// Opens [url] in the browser; says so when nothing can open it.
+  Future<void> _open(BuildContext context, Uri url) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+    } on Object {
+      opened = false;
+    }
+    if (opened || !context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('Open $url in your browser.')));
   }
 
   void _act(BuildContext context, WidgetRef ref) {
@@ -48,8 +65,9 @@ class StartupStatusScreen extends ConsumerWidget {
         title: 'Update Mediane',
         message:
             'Version ${bootstrap?.minimumSupportedVersion ?? ''} or newer is '
-            'required to keep safety features working correctly.',
-        action: 'Check again',
+            'required to keep safety features working correctly. Download '
+            'the update, install it, then come back here.',
+        action: 'I’ve updated — check again',
       ),
       StartupDestination.unavailable => (
         icon: Icons.cloud_sync_rounded,
@@ -141,10 +159,44 @@ class StartupStatusScreen extends ConsumerWidget {
                                 ),
                               ),
                               const SizedBox(height: 28),
-                              GradientButton(
-                                label: content.action,
-                                onPressed: () => _act(context, ref),
-                              ),
+                              if (destination ==
+                                      StartupDestination.mandatoryUpdate &&
+                                  bootstrap != null) ...[
+                                GradientButton(
+                                  key: downloadKey,
+                                  label: 'Download update',
+                                  onPressed: () => unawaited(
+                                    _open(context, bootstrap.downloadUrl),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                OutlinedButton(
+                                  onPressed: () => _act(context, ref),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: const BorderSide(
+                                      color: AppColors.cyan,
+                                    ),
+                                    minimumSize: const Size.fromHeight(52),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  child: Text(content.action),
+                                ),
+                                const SizedBox(height: 4),
+                                TextButton(
+                                  onPressed: () => unawaited(
+                                    _open(context, bootstrap.supportUrl),
+                                  ),
+                                  child: const Text(
+                                    'Get help',
+                                    style: TextStyle(color: AppColors.cyan),
+                                  ),
+                                ),
+                              ] else
+                                GradientButton(
+                                  label: content.action,
+                                  onPressed: () => _act(context, ref),
+                                ),
                             ],
                           ),
                         ),

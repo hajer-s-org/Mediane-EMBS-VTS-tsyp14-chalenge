@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/motion/motion.dart';
 import 'package:driver_health_app/core/presentation/motion/state_switcher.dart';
@@ -113,8 +114,7 @@ class _IncidentScreenState extends ConsumerState<IncidentScreen> {
     await _run(_controller.acknowledge);
   }
 
-  void _close() =>
-      context.canPop() ? context.pop() : context.go(AppRoutes.home);
+  void _close() => context.popOrGo(AppRoutes.home);
 
   @override
   Widget build(BuildContext context) {

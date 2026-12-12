@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/presentation/widgets/confirm_dialog.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
 import 'package:driver_health_app/core/presentation/widgets/inline_message.dart';
@@ -91,7 +92,7 @@ class _CarScreenState extends ConsumerState<CarScreen> {
       title: 'My car',
       subtitle:
           car.savedName ?? 'Live state of your robot car, wherever you are.',
-      onBack: () => context.pop(),
+      onBack: () => context.popOrGo(AppRoutes.profile),
       onRefresh: () async {
         ref.invalidate(remoteCarProvider);
         try {

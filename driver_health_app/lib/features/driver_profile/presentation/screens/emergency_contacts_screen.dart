@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/auth_panel_layout.dart';
 import 'package:driver_health_app/core/presentation/widgets/gradient_button.dart';
@@ -15,7 +17,6 @@ import 'package:driver_health_app/features/startup/domain/entities/mobile_bootst
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 /// Screen 15, step 2 of 2: who Mediane calls, in priority order.
 class EmergencyContactsScreen extends ConsumerWidget {
@@ -30,7 +31,8 @@ class EmergencyContactsScreen extends ConsumerWidget {
     final rules = ref.watch(profileRulesProvider).value;
 
     return AuthPanelLayout(
-      onBack: () => context.pop(),
+      onBack: () =>
+          context.popOrGo(editing ? AppRoutes.profile : AppRoutes.profileSetup),
       backgroundAlignment: const Alignment(0, -0.2),
       child: setup == null || rules == null
           ? const Padding(
@@ -107,7 +109,7 @@ class _ContactsBody extends ConsumerWidget {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Emergency contacts saved.')));
-    context.pop();
+    context.popOrGo(AppRoutes.profile);
   }
 
   @override

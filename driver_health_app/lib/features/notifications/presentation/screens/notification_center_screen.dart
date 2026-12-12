@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
 import 'package:driver_health_app/core/presentation/widgets/inline_message.dart';
@@ -44,8 +45,7 @@ class NotificationCenterScreen extends ConsumerWidget {
       body: ContentPage(
         title: 'Notifications',
         entranceKey: notifications.hasValue,
-        onBack: () =>
-            context.canPop() ? context.pop() : context.go(AppRoutes.home),
+        onBack: () => context.popOrGo(AppRoutes.home),
         onRefresh: controller.refresh,
         trailing: IconButton(
           key: settingsKey,

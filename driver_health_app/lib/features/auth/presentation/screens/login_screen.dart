@@ -83,6 +83,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final state = ref.watch(loginControllerProvider);
 
     return AuthPanelLayout(
+      centerContent: true,
       footer: const _SecurityFooter(),
       child: AutofillGroup(
         child: Form(
@@ -140,6 +141,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 key: LoginScreen.passwordFieldKey,
                 label: 'Password',
                 controller: _password,
+                hintText: 'Enter your password',
                 focusNode: _passwordFocus,
                 prefixIcon: Icons.lock_outline_rounded,
                 obscureText: !_passwordVisible,

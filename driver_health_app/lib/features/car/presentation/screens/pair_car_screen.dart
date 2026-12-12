@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/presentation/motion/motion.dart';
 import 'package:driver_health_app/core/presentation/motion/state_switcher.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
@@ -163,7 +164,7 @@ class _PairCarScreenState extends ConsumerState<PairCarScreen> {
       return ContentPage(
         title: 'Pair my car',
         subtitle: 'Your administrator assigns the unit first.',
-        onBack: () => context.pop(),
+        onBack: () => context.popOrGo(AppRoutes.car),
         children: const [
           InlineMessage(
             tone: InlineMessageTone.info,
@@ -178,7 +179,7 @@ class _PairCarScreenState extends ConsumerState<PairCarScreen> {
     return ContentPage(
       title: 'Pair my car',
       subtitle: 'Keep the phone next to the car while it searches.',
-      onBack: () => context.pop(),
+      onBack: () => context.popOrGo(AppRoutes.car),
       children: [
         SetupSteps(current: _pairingId == null ? 0 : 1),
         const SizedBox(height: 16),

@@ -6,13 +6,13 @@
  * Update on every release: build, then `sha256sum app-release.apk`.
  */
 export const ANDROID_RELEASE = {
-  version: "1.3.0",
-  versionCode: 4,
-  publishedOn: "2026-12-08",
-  fileName: "mediane-1.3.0.apk",
-  url: "https://github.com/mehdi-lakhzouri/mediane/releases/download/mobile-v1.3.0/mediane-1.3.0.apk",
-  sizeBytes: 86_578_007,
-  sha256: "857f0d86f9c015e664666fc03187a140a9fc9466b688af479231789300c24649",
+  version: "1.4.0",
+  versionCode: 5,
+  publishedOn: "2026-12-12",
+  fileName: "mediane-1.4.0.apk",
+  url: "https://github.com/mehdi-lakhzouri/mediane/releases/download/mobile-v1.4.0/mediane-1.4.0.apk",
+  sizeBytes: 86_594_683,
+  sha256: "c65129022c6670f6bfc9d772fa117d52505940629a519eebc9e182202c351b6b",
   /** SHA-256 of the signing certificate: the same for every future update. */
   signerSha256:
     "f5acc72070d18859823e6f3e871da77fbdb6c844b1838beb9c6a3fefa5a9aa00",
