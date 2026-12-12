@@ -26,6 +26,8 @@ Built for the **IEEE EMBS / VTS TSYP14 CabinGuard-ADI** technical challenge
 - [Project overview](#project-overview)
 - [Demo and screenshots](#demo-and-screenshots)
 - [Key features](#key-features)
+- [Artificial intelligence](#-artificial-intelligence-in-cabin-medical-event-detection)
+- [IoT and vehicle](#-iot-and-vehicle-secure-fail-safe-safe-stop)
 - [Project status](#project-status)
 - [System architecture](#system-architecture)
 - [Technology stack](#technology-stack)
@@ -118,8 +120,159 @@ Mediane answers it end to end:
 | ⏱️ | **Driver response** | The app shows a countdown: the driver confirms they are fine or asks for help. Silence escalates. An SOS button raises an emergency at any time. |
 | 🚨 | **Emergency alerts** | Contacts get SMS (TextBee) and e-mail with a minimal message; families get Firebase push and in-app alerts. Every step is audited. |
 | 👨‍👩‍👧 | **Family monitoring** | Invite codes, join requests, sharing preferences and a live safety summary for each member. |
-| 🚗 | **Safe-stop prototype** | Two ESP32 boards: a sensor and gateway ECU and a drive ECU with ultrasonic and IR sensing, pull-over, and fail-safes on lost links. |
+| 🚗 | **Safe-stop prototype** | Two ESP32 boards: a sensor and gateway ECU with three ultrasonic sensors and a drive ECU that pulls over, with fail-safes on every lost link. |
 | 🛡️ | **Security by design** | Signed device requests, rotating sessions, TOTP MFA, signed container images, SIEM detection. |
+
+## 🧠 Artificial intelligence: in-cabin medical-event detection
+
+Four models watch three emergencies in parallel, each in its own process, and every alarm comes with
+an explanation a clinician can read.
+
+### AI at a glance
+
+| | Result | How it was measured |
+| --- | --- | --- |
+| 🎯 **Cardiac detection on real emergencies** | **95.1 %** detected (137 of 144), **97.5 %** of real ventricular tachycardias (117 of 120) | 144 held-out ICU emergencies never used in training (CinC 2015 test split and VTaC test split), `check_cardiac_heldout.py` |
+| 🎲 **Robust to timing** | **90.6 %** detected, **85.3 %** within 20 s, **median 9 s** after the event start | Same 144 records with the 10-s analysis grid shifted 0–9 s: 1,440 runs |
+| ⏱️ **Time to alarm** | **10 s** for VT, extreme bradycardia and tonic-clonic seizure, **14.3 s** for stroke, **15 s** for aura | Replay at real speed, `check_scenarios.py`; 10 s is the floor set by the alarm rules |
+| 🫀 **Ahead of the ICU monitor** | Ventricular fibrillation flagged **20 s before** the ICU monitor's own alarm | CinC 2015 record `f563l` |
+| ✅ **No false alarm** | **0 alarms** in 4 minutes of normal driving signals | Healthy-volunteer scenario |
+| ⚡ **Inference speed** | Model call **9 ms** (cardiac), **4 ms** (seizure), **1.2 ms** (stroke); alarm on screen **50–300 ms** after the deciding window | `measure_model_time.py`, one CPU thread; WebSocket client at 1× |
+| 📈 **Reported AUC** (training notebooks) | Cardiac **0.991** and **0.941**, seizure **0.851**, stroke **0.94** | Team notebooks and Phase 1 paper; not re-run in this repository |
+
+### The models
+
+| Emergency | Sensors | Features | Model | Runs every | Alarm rule |
+| --- | --- | --- | --- | --- | --- |
+| **Cardiac**: VT, VF, asystole, extreme bradycardia | Steering-wheel ECG and PPG, 250 Hz | 85 (filters and beat detection, last 60 s) | 5 LightGBM models, averaged | 10 s | One window ≥ 0.50, or 2 in a row ≥ 0.06 |
+| **Seizure**, and its type (convulsive or aura) | Seat accelerometer 25 Hz and heart rate | 8, with a 15-s history (gravity removal, FFT band energy) | HistGradientBoosting, plus a logistic-regression type classifier | 5 s | P > 0.70 for 2 blocks in a row |
+| **Stroke** | Camera face landmarks (MediaPipe) and voice | 37 face and 26 voice | 2 logistic regressions, fused 0.7 face + 0.3 voice | Each clip | Fused score ≥ 0.50 |
+
+Final decision: among the models in alarm, the highest probability wins; near-ties go to cardiac,
+then seizure, then stroke. Thresholds are the ones saved in the model files and are never tuned by the
+dashboard.
+
+```mermaid
+flowchart LR
+  SRC["Sensors every 200 ms<br/>ECG · PPG 250 Hz · accelerometer 25 Hz · face and voice"] --> LOOP["Car loop"]
+  LOOP -->|every 5 s| SZ["Seizure worker"]
+  LOOP -->|every 10 s| CA["Cardiac worker"]
+  LOOP -->|each clip| ST["Stroke worker"]
+  SZ --> DEC{"Decision"}
+  CA --> DEC
+  ST --> DEC
+  DEC --> XAI["Why this alert?<br/>2 explanation workers"]
+  DEC --> UI["Live dashboard<br/>WebSocket"]
+  DEC --> GW["Signed gateway<br/>SQLite outbox → HTTPS + HMAC"]
+  DEC --> CAR["Robot car<br/>USB serial 0 / 1 / R"]
+  GW --> API["Backend: incident and alerts"]
+```
+
+### Explainable AI: "Why this alert?"
+
+Every new alert is explained in two extra helper processes (a fast stage within 0.3 s, then a full
+stage), so explanation never delays detection:
+
+- **Exact Shapley values** (256 coalitions) show which features pushed the probability up or down;
+- **rules** state the alarm in plain words, for example "movement variability > 31 mg and 3–8 Hz energy
+  > 55 % → seizure" (97.7 % agreement with the model);
+- **counterfactuals** show the smallest change that would cancel the alarm: on 150 detected seizure
+  blocks, **150 of 150** flip, with 1.0 feature changed on average;
+- a **feature glossary** turns each feature into a measurement a clinician understands.
+
+The explanation layer was recomputed on the production model files and reproduces the team's XAI study:
+mean |SHAP| for movement intensity **0.218** against 0.22 in the study, feature-family shares
+**68 / 18 / 13 %** (intensity, heart rate, rhythm), and the "no seizure" rule at **99.6 %** agreement
+([XAI validation](AI%20module/dashboard_ai_models/xai/VALIDATION.md)).
+
+### Trustworthy by design
+
+| Safeguard | Implementation |
+| --- | --- |
+| Model integrity | SHA-256 allow-list in `models/manifest.json`, checked when the dashboard loads a model and again by the backend, which rejects any detection whose model, hash and event type do not match |
+| Signed detections | Each alarm episode is sent with an exact-byte HMAC and a fresh nonce, over HTTPS to the paired unit only |
+| Resilience | Bounded SQLite outbox, retried with backoff and kept across restarts; quarantined if the pairing changes |
+| Privacy | Raw samples and normal windows never leave the car: only alarm episodes are sent |
+| Safety | Replayed detections are recorded as `REPLAY`; a live detection is actionable only within 60 s on the currently paired unit |
+| Monitoring | Prometheus metrics for inference time, predictions, worker availability and failed integrity checks |
+
+Limits, stated plainly: the models were trained on public recordings outside a car, live in-car
+acquisition is not wired yet, and the seizure and stroke demonstrations replay data seen in training
+([model validation](docs/08-ai/model-validation.md), [cabin unit](docs/08-ai/README.md)).
+
+## 📡 IoT and vehicle: secure, fail-safe safe stop
+
+When the driver cannot drive, the car must get off the road on its own, and nothing on the way may
+be spoofed. The robot car prototype implements that chain on two ESP32 boards.
+
+### IoT at a glance
+
+| | |
+| --- | --- |
+| 🔁 **50 ms** | Sensor frames from the gateway ECU to the drive ECU (three distances and the command) |
+| 📶 **100 ms** | Status frames back: state, speed, steering, faults and events |
+| 🛑 **300 ms** | Without a valid sensor frame, the car stops in its lane |
+| 💓 **1,000 ms** | Without the keep-alive from the cabin unit, the car warns, then pulls over |
+| ⌛ **30 s** | A backend command older than this is never delivered |
+| 🔐 **3 layers** | HMAC-signed HTTPS to the backend, TLS verified on the board, CRC-8 and counter checks between the boards |
+
+### Architecture
+
+```mermaid
+flowchart LR
+  subgraph Laptop["Cabin unit"]
+    AI["AI dashboard and gateway"]
+  end
+  subgraph Car["Robot car"]
+    GW["Sensor and gateway ECU<br/>ESP32 · 3 ultrasonic sensors · BLE · Wi-Fi"]
+    DE["Drive ECU<br/>ESP32 · motors · steering servo · LEDs"]
+  end
+  API[("Backend API")]
+  APP["Mobile app"]
+  AI -->|"USB serial: 0 / 1 / R"| GW
+  AI -->|"HTTPS, HMAC unit key"| API
+  GW -->|"HTTPS, HMAC car key, signed replies"| API
+  GW -->|"ESP-NOW every 50 ms"| DE
+  DE -->|"ESP-NOW every 100 ms"| GW
+  APP -->|"BLE with PIN: Wi-Fi setup"| GW
+  APP -->|HTTPS| API
+```
+
+Two independent command paths reach the car: the **cable** from the cabin unit (`0` normal and
+keep-alive, `1` emergency, `R` reset), and the **backend over Wi-Fi**, where the gateway reports the car
+state about once a second and receives the next command in a signed reply. The drive ECU is never
+connected to the laptop or the Internet: the gateway is the only way in, and it passes only those
+three commands.
+
+### Fail-safe behaviour
+
+| Condition | Reaction of the drive ECU |
+| --- | --- |
+| Emergency command | Hazard lights, check the roadside, move to the curb, straighten, stop: `PARKED` |
+| Keep-alive lost for 1 s while driving | Warning, then pull-over |
+| No valid sensor frame for 300 ms, or a sensor fault | Stop in lane |
+| Obstacle ahead | Brake hard; drive again once it clears |
+| Roadside blocked for 10 s during the pull-over | Stop in lane |
+| Reset while not parked, or start without sensors | Refused, and the event is reported |
+
+Every event is sent back to the gateway, shown on the dashboard and recorded in the car timeline the
+driver sees in the app.
+
+### Embedded security
+
+| Function | Implementation |
+| --- | --- |
+| Frames between the boards | Magic byte, CRC-8 and a counter that must move forward by 1 to 50: corrupted, frozen and replayed frames are rejected; unknown commands are ignored |
+| Device authentication | Every request to the backend is HMAC-signed with the car key and a nonce; replies are signed too |
+| TLS on the board | HTTPS only, server certificate and host name checked against stored roots; `test_tls` proves wrong hosts, unknown authorities and expired certificates are refused |
+| Provisioning | API URL, serial, car key and root certificates written over USB and kept in flash |
+| Wi-Fi setup | BLE from the app, encrypted and MITM-protected pairing with a PIN printed on the robot |
+| Robust networking | NTP with a verified-HTTPS fallback, backoff from 3 s to 60 s with jitter, `Retry-After` honoured, last command ID kept in flash against duplicates |
+
+Bench-test sketches cover ESP-NOW, motors, front following, pull-over, right-side detection, TLS and
+ultrasonic sensors (`firmware/test_*`). Next steps: the three-ECU CAN design with AUTOSAR SecOC from
+Phase 1 (the ESP-NOW checks detect faults but are not cryptographic authentication), secure boot and
+flash encryption ([IoT and vehicle](docs/07-iot-and-vehicle/README.md)).
 
 ## Project status
 
