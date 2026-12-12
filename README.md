@@ -216,7 +216,70 @@ be spoofed. The robot car prototype implements that chain on two ESP32 boards.
 | ⌛ **30 s** | A backend command older than this is never delivered |
 | 🔐 **3 layers** | HMAC-signed HTTPS to the backend, TLS verified on the board, CRC-8 and counter checks between the boards |
 
-### Architecture
+### The safe-stop robot
+
+<p align="center">
+  <img src="docs/assets/readme/robot-exploded-view.webp" alt="Exploded view of the Mediane safe-stop robot: body shell, two ESP32 boards, L298N motor driver, steering servo, three ultrasonic sensors, two DC motors and aluminium chassis" width="900" />
+  <br/><sub>Exploded view of the prototype (illustration; the body shell is a design concept)</sub>
+</p>
+
+The robot is a small car that does what a real vehicle would have to do when its driver collapses:
+check the roadside, move to the curb, straighten and stop. Its design splits **sensing and
+connectivity** from **actuation**, so the board that moves the wheels never touches a network.
+
+| # | Component | Role in the car |
+| --- | --- | --- |
+| 01 | Concept body shell | Car-shaped cover over the electronics |
+| 02 | Sensor and gateway ESP32 | Reads the three sensors, takes commands from the cabin unit (USB) and the backend (Wi-Fi), Wi-Fi setup over BLE, only way into the car |
+| 03 | Drive ESP32 | Runs the pull-over state machine and drives the motors, servo and LEDs; no laptop or Internet link |
+| 04 | L298N motor driver | Speed (PWM) and direction for both wheels |
+| 05 | Steering servo | Steers towards the curb and straightens again (50 Hz PWM) |
+| 06 | Ultrasonic sensors ×3 | Front, right and rear distances up to about 2 m; a sensor is marked faulty after 10 missed echoes in a row |
+| 07 | DC motors ×2 | Left and right drive wheels |
+| 08 | Aluminium chassis | Carries the boards, motors and wiring |
+| | Red and green LEDs | Car state at a glance: green blinking when waiting, green when driving, red blinking during the pull-over, red when parked |
+
+### Hardware architecture
+
+```mermaid
+flowchart LR
+  CAB["Cabin unit<br/>AI dashboard on the laptop"]
+  CLOUD[("Backend API")]
+  PHONE["Driver app"]
+  subgraph Robot["Safe-stop robot · aluminium chassis"]
+    subgraph US["Ultrasonic sensors ×3 · 5 V"]
+      SF["Front<br/>TRIG 5 · ECHO 18"]
+      SR["Right<br/>TRIG 19 · ECHO 21"]
+      SB["Rear<br/>TRIG 22 · ECHO 23"]
+    end
+    GW["Sensor and gateway ESP32<br/>Wi-Fi · BLE · ESP-NOW"]
+    DE["Drive ESP32<br/>pull-over state machine"]
+    DRV["L298N motor driver"]
+    MR["DC motor<br/>right wheel"]
+    ML["DC motor<br/>left wheel"]
+    SV["Steering servo<br/>pin 13 · 5 V"]
+    LED["Status LEDs<br/>red 18 · green 19"]
+  end
+  CAB -->|"USB serial: 0 / 1 / R"| GW
+  GW -->|"HTTPS, HMAC car key"| CLOUD
+  PHONE -->|"BLE with PIN: Wi-Fi setup"| GW
+  SF & SR & SB -->|"ECHO through 1 kΩ / 2 kΩ divider"| GW
+  GW <-->|"ESP-NOW: sensors 50 ms / state 100 ms"| DE
+  DE -->|"ENA 25 · IN1 32 · IN2 33"| DRV
+  DE -->|"ENB 26 · IN3 27 · IN4 4"| DRV
+  DRV --> MR
+  DRV --> ML
+  DE -->|"50 Hz PWM"| SV
+  DE -->|"220 Ω"| LED
+```
+
+The sensors and the servo run on 5 V with a common ground; each 5 V ECHO line goes through a divider
+before it reaches the 3.3 V ESP32 input. The L298N enable jumpers are removed so the drive ESP32 sets
+the speed of each wheel with its own PWM channel. Wiring and pin maps are in
+[`firmware/sensor_ecu`](firmware/sensor_ecu/sensor_ecu.ino) and
+[`firmware/drive_ecu`](firmware/drive_ecu/drive_ecu.ino).
+
+### Connectivity architecture
 
 ```mermaid
 flowchart LR
