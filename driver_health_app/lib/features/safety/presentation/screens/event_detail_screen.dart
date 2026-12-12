@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
 import 'package:driver_health_app/core/presentation/widgets/inline_message.dart';
@@ -26,8 +27,7 @@ class EventDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final event = ref.watch(eventDetailProvider(eventId));
-    void back() =>
-        context.canPop() ? context.pop() : context.go(AppRoutes.history);
+    void back() => context.popOrGo(AppRoutes.history);
 
     return Scaffold(
       backgroundColor: Colors.transparent,

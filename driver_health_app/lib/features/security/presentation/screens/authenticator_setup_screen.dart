@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/auth_panel_layout.dart';
 import 'package:driver_health_app/core/presentation/widgets/gradient_button.dart';
@@ -85,7 +86,9 @@ class _AuthenticatorSetupScreenState
 
     return SecretScreenGuard(
       child: AuthPanelLayout(
-        onBack: widget.required ? null : () => context.pop(),
+        onBack: widget.required
+            ? null
+            : () => context.popOrGo(AppRoutes.security),
         backgroundAlignment: const Alignment(0.3, -0.3),
         footer: widget.required
             ? TextButton(

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/confirm_dialog.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
@@ -17,7 +18,6 @@ import 'package:driver_health_app/features/family/presentation/widgets/role_chip
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -36,8 +36,7 @@ class InviteCodeScreen extends ConsumerWidget {
       entranceKey: invite.hasValue,
       title: 'Invite your family',
       subtitle: 'Share this private code with someone you trust.',
-      onBack: () =>
-          context.canPop() ? context.pop() : context.go(AppRoutes.family),
+      onBack: () => context.popOrGo(AppRoutes.family),
       backgroundAlignment: const Alignment(0.4, -0.4),
       children: [
         switch (invite) {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/confirm_dialog.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
@@ -12,7 +13,6 @@ import 'package:driver_health_app/features/security/domain/entities/active_sessi
 import 'package:driver_health_app/features/security/presentation/controllers/active_sessions_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 /// Every device signed in to the account, with a way to sign any other one
 /// out, or all of them at once. This phone signs out from Profile.
@@ -65,8 +65,7 @@ class _ActiveDevicesScreenState extends ConsumerState<ActiveDevicesScreen> {
         title: 'Active devices',
         entranceKey: sessions.hasValue,
         subtitle: 'Phones and browsers signed in to your account.',
-        onBack: () =>
-            context.canPop() ? context.pop() : context.go(AppRoutes.security),
+        onBack: () => context.popOrGo(AppRoutes.security),
         onRefresh: _controller.refresh,
         children: switch (sessions) {
           AsyncData(:final value) => _content(value),

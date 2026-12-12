@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/confirm_dialog.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
@@ -31,8 +32,7 @@ class JoinRequestsScreen extends ConsumerWidget {
       entranceKey: requests.hasValue,
       title: 'Join requests',
       subtitle: family == null ? null : 'Review who can join ${family.name}.',
-      onBack: () =>
-          context.canPop() ? context.pop() : context.go(AppRoutes.family),
+      onBack: () => context.popOrGo(AppRoutes.family),
       backgroundAlignment: const Alignment(0.2, -0.4),
       onRefresh: () => ref.refresh(joinRequestsControllerProvider.future),
       children: [

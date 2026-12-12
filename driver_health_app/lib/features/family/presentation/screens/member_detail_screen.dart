@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/presentation/widgets/confirm_dialog.dart';
 import 'package:driver_health_app/core/presentation/widgets/content_page.dart';
 import 'package:driver_health_app/core/presentation/widgets/inline_message.dart';
@@ -26,8 +27,7 @@ class MemberDetailScreen extends ConsumerWidget {
 
   final String userId;
 
-  void _close(BuildContext context) =>
-      context.canPop() ? context.pop() : context.go(AppRoutes.family);
+  void _close(BuildContext context) => context.popOrGo(AppRoutes.family);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

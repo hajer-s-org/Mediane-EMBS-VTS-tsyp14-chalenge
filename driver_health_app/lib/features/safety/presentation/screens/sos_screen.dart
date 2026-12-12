@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/presentation/motion/motion.dart';
 import 'package:driver_health_app/core/presentation/motion/state_switcher.dart';
 import 'package:driver_health_app/core/presentation/widgets/inline_message.dart';
@@ -40,7 +41,7 @@ class _SosScreenState extends ConsumerState<SosScreen> {
 
   void _cancel() {
     ref.read(sosControllerProvider.notifier).cancel();
-    context.canPop() ? context.pop() : context.go(AppRoutes.home);
+    context.popOrGo(AppRoutes.home);
   }
 
   @override

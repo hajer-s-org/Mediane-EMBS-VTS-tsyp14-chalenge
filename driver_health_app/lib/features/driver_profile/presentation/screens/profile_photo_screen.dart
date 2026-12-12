@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:driver_health_app/app/router/app_routes.dart';
+import 'package:driver_health_app/core/navigation/back_navigation.dart';
 import 'package:driver_health_app/core/network/api_failure.dart';
 import 'package:driver_health_app/core/presentation/widgets/auth_panel_layout.dart';
 import 'package:driver_health_app/core/presentation/widgets/gradient_button.dart';
@@ -15,7 +17,6 @@ import 'package:driver_health_app/features/driver_profile/presentation/widgets/p
 import 'package:driver_health_app/features/startup/domain/entities/mobile_bootstrap.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 /// Screen 16: optional profile photo, from the camera or the library.
@@ -26,7 +27,7 @@ class ProfilePhotoScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final rules = ref.watch(profileRulesProvider);
     return AuthPanelLayout(
-      onBack: () => context.pop(),
+      onBack: () => context.popOrGo(AppRoutes.profile),
       backgroundAlignment: const Alignment(0.4, -0.2),
       child: switch (rules) {
         AsyncData(:final value) => _PhotoBody(rules: value),
@@ -57,7 +58,7 @@ class _PhotoBody extends ConsumerWidget {
       ref.read(dataChangesProvider.notifier).markChanged();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Profile photo saved.')));
-      context.pop();
+      context.popOrGo(AppRoutes.profile);
     }
   }
 

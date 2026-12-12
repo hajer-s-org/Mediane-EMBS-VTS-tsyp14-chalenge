@@ -54,6 +54,9 @@ void main() {
     await pumpCabinGuard(tester, backend: backend, appVersion: '0.9.0');
 
     expect(find.text('Update Mediane'), findsOneWidget);
+    expect(find.text('Download update'), findsOneWidget);
+    expect(find.text('I’ve updated — check again'), findsOneWidget);
+    expect(find.text('Get help'), findsOneWidget);
   });
 
   testWidgets('an unreachable network shows the offline screen', (

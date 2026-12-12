@@ -7,12 +7,15 @@ import 'package:flutter/material.dart';
 
 /// Brand header over the road artwork with a glass panel anchored low, as in
 /// the sign-in and verification mockups. Scrolls when the keyboard is open or
-/// text is scaled up. The brand fades in, then the panel rises into place.
+/// text is scaled up. [centerContent] centers the header, panel and footer as
+/// a group instead of leaving the spare height above the panel.
+/// The brand fades in, then the panel rises into place.
 class AuthPanelLayout extends StatelessWidget {
   const new({
     required this.child,
     this.onBack,
     this.footer,
+    this.centerContent = false,
     this.backgroundAlignment = const Alignment(-0.7, -0.35),
     super.key,
   });
@@ -20,6 +23,7 @@ class AuthPanelLayout extends StatelessWidget {
   final Widget child;
   final VoidCallback? onBack;
   final Widget? footer;
+  final bool centerContent;
   final Alignment backgroundAlignment;
 
   @override
@@ -48,7 +52,9 @@ class AuthPanelLayout extends StatelessWidget {
                         minHeight: constraints.maxHeight - vertical * 2,
                       ),
                       child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        mainAxisAlignment: centerContent
+                            ? MainAxisAlignment.center
+                            : MainAxisAlignment.spaceBetween,
                         children: [
                           Entrance(
                             rise: 0,

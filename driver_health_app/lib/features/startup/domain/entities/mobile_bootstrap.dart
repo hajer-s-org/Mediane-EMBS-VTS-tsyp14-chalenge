@@ -53,6 +53,11 @@ class MobileBootstrap {
   final Uri termsUrl;
   final Uri privacyUrl;
   final Uri supportUrl;
+
+  /// The approved download page for the Android app, on the same site as
+  /// the published terms.
+  Uri get downloadUrl => termsUrl.resolve('/mobile-download');
+
   final MobileFeatureFlags features;
   final ProfileRules profileRules;
 }

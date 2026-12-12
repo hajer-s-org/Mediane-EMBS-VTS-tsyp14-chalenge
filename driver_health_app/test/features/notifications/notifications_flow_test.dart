@@ -221,6 +221,60 @@ void main() {
     expect(find.text('Notification settings saved.'), findsOneWidget);
   });
 
+  testWidgets('leaving settings with unsaved changes asks first', (
+    tester,
+  ) async {
+    const prefs = <String, Object?>{
+      'safety': true,
+      'family': true,
+      'account': true,
+      'showNamesOnLockScreen': false,
+      'security': true,
+    };
+    backend
+      ..on('GET', 'notifications', (_) => _paged(const []))
+      ..on('GET', 'notification-preferences', (_) => FakeResponse.ok(prefs));
+    await pumpCabinGuard(tester, backend: backend);
+    await signIn(tester);
+    await tester.tap(find.byKey(_bell));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(NotificationCenterScreen.settingsKey));
+    await tester.pumpAndSettle();
+
+    // Nothing changed: Back leaves at once.
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NotificationPreferencesScreen), findsNothing);
+
+    await tester.tap(find.byKey(NotificationCenterScreen.settingsKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Family activity'));
+    await tester.pump();
+
+    // The save action stays on screen without scrolling.
+    expect(
+      find.byKey(NotificationPreferencesScreen.saveKey).hitTestable(),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save your changes?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NotificationPreferencesScreen), findsOneWidget);
+
+    // The system Back gesture asks too.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Save your changes?'), findsOneWidget);
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NotificationPreferencesScreen), findsNothing);
+    expect(find.byType(NotificationCenterScreen), findsOneWidget);
+    expect(backend.requestsTo('PUT', 'notification-preferences'), isEmpty);
+  });
+
   testWidgets('active devices: sign out one, then all the others', (
     tester,
   ) async {

@@ -22,6 +22,7 @@ class ContentPage extends StatelessWidget {
     this.backgroundAlignment = const Alignment(0, -0.4),
     this.entranceKey,
     this.critical = false,
+    this.bottomBar,
     super.key,
   });
 
@@ -41,6 +42,10 @@ class ContentPage extends StatelessWidget {
   /// Alerts and instructions: the title is set in the plain sans instead of
   /// the display serif, so it reads as information, not as a heading.
   final bool critical;
+
+  /// Pinned under the scrolling content, above the keyboard and the bottom
+  /// safe area: an editor's primary action stays in reach.
+  final Widget? bottomBar;
 
   @override
   Widget build(BuildContext context) {
@@ -112,19 +117,47 @@ class ContentPage extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 600),
               child: EntranceScope(
                 key: ValueKey(entranceKey),
-                child: onRefresh == null
-                    ? list
-                    : RefreshIndicator(
-                        color: AppColors.cyan,
-                        backgroundColor: AppColors.navy900,
-                        onRefresh: onRefresh!,
-                        child: list,
-                      ),
+                child: _withBottomBar(
+                  onRefresh == null
+                      ? list
+                      : RefreshIndicator(
+                          color: AppColors.cyan,
+                          backgroundColor: AppColors.navy900,
+                          onRefresh: onRefresh!,
+                          child: list,
+                        ),
+                ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _withBottomBar(Widget content) {
+    final bar = bottomBar;
+    if (bar == null) return content;
+    return Column(
+      children: [
+        Expanded(child: content),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: AppColors.navy950.withValues(alpha: 0.92),
+            border: Border(
+              top: BorderSide(color: AppColors.slate.withValues(alpha: 0.18)),
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            minimum: const EdgeInsets.only(bottom: 12),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: bar,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
