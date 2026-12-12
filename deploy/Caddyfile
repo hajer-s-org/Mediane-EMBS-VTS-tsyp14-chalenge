@@ -56,6 +56,13 @@
 	# port that is not proxied. Refuse the path here as well.
 	@metrics path /metrics /metrics/*
 	respond @metrics 404
+	# Public files of the web site that are too large for Git (the demo film),
+	# from deploy/media/ (mounted read-only). No directory listing.
+	handle_path /media/* {
+		root * /srv/media
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
 	reverse_proxy api:4000
 }
 

@@ -1,8 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, Play, X } from "lucide-react";
-import Image from "next/image";
+import { Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useMessages } from "../../../lib/i18n/locale-provider";
 import { defineMessages } from "../../../lib/i18n/messages";
@@ -10,28 +9,23 @@ import { EASE } from "./motion";
 
 const messages = defineMessages({
   en: {
-    watch: "Watch video",
-    dialog: "Mediane product video",
+    watch: "Watch demo",
+    dialog: "Mediane demo video",
     close: "Close video",
-    eyebrow: "Product film",
-    soon: "The walkthrough video is in production.",
-    walkthrough: "See how Mediane works",
   },
   fr: {
-    watch: "Voir la vidéo",
-    dialog: "Vidéo de présentation Mediane",
+    watch: "Voir la démo",
+    dialog: "Vidéo de démonstration Mediane",
     close: "Fermer la vidéo",
-    eyebrow: "Film produit",
-    soon: "La vidéo de présentation est en cours de production.",
-    walkthrough: "Découvrir le fonctionnement de Mediane",
   },
 });
 
 /**
- * "Watch video" opens the walkthrough. Until the film is produced, the
- * dialog says so plainly and offers the written walkthrough instead.
+ * "Watch demo" plays the film in a dialog. The file is not in Git: Caddy
+ * serves it from deploy/media/ on the VPS and next.config.js forwards
+ * /media/ there, so the browser stays on this origin (media-src 'self').
  */
-const VIDEO_URL: string | null = null;
+const VIDEO_URL = "/media/mediane-demo.mp4";
 
 export function WatchVideoButton({ className }: { className?: string }) {
   const t = useMessages(messages);
@@ -82,35 +76,13 @@ export function WatchVideoButton({ className }: { className?: string }) {
               >
                 <X size={18} />
               </button>
-              {VIDEO_URL ? (
-                <video src={VIDEO_URL} controls autoPlay className="aspect-video w-full bg-black" />
-              ) : (
-                <div className="relative aspect-video w-full">
-                  <Image
-                    src="/landing/scene-faq.webp"
-                    alt=""
-                    fill
-                    sizes="880px"
-                    className="object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[rgba(6,22,49,0.85)] via-[rgba(6,22,49,0.25)] to-transparent" />
-                  <div className="absolute inset-x-0 bottom-0 p-8 text-white">
-                    <p className="text-[13px] font-semibold uppercase tracking-[0.24em] text-white/70">
-                      {t.eyebrow}
-                    </p>
-                    <p className="mt-2 max-w-[520px] text-[24px] font-bold leading-snug tracking-[-0.02em]">
-                      {t.soon}
-                    </p>
-                    <a
-                      href="#how-it-works"
-                      onClick={() => setOpen(false)}
-                      className="lp-btn-primary mt-5 h-12 px-6 text-[16px]"
-                    >
-                      {t.walkthrough} <ArrowRight size={17} />
-                    </a>
-                  </div>
-                </div>
-              )}
+              <video
+                src={VIDEO_URL}
+                controls
+                autoPlay
+                playsInline
+                className="aspect-video w-full bg-black"
+              />
             </motion.div>
           </motion.div>
         ) : null}
